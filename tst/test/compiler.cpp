@@ -118,6 +118,29 @@ TEST(CompilerTests, ClangScanDepsBesideTheCompiler) {
   mkn::kul::env::SET("MKN_CLANG_SCAN_DEPS", scan ? scan->c_str() : nullptr);
 }
 
+// a compiler string, or CC / CXX / LD, that is an existing file whole is that file: on Windows a
+//  path with single backslashes (as environment variables hold them), anywhere one with spaces
+TEST(CompilerTests, CommandNamingAFileIsTheFile) {
+  auto const dir = std::filesystem::temp_directory_path() / "mkn kul command";
+  std::filesystem::create_directories(dir);
+  auto const file = (dir / "my clang++.exe").string();  // native separators
+  {
+    mkn::kul::io::Writer{file} << "";
+  }
+  using mkn::kul::lang::commandArgs;
+  EXPECT_EQ(std::vector<std::string>{file}, commandArgs(file));
+  EXPECT_EQ((std::vector<std::string>{"clang++", "-m64"}), commandArgs("clang++ -m64"));
+  EXPECT_EQ(file, Compilers::INSTANCE().identify(file).binary);
+
+  auto const ld = mkn::kul::env::EXISTS("LD") ? std::optional<std::string>{mkn::kul::env::GET("LD")}
+                                              : std::nullopt;
+  mkn::kul::env::SET("LD", file.c_str());
+  auto const cmd = link(info("lib", "so"), Mode::NONE, {}, false);  // dry run, LD as the linker
+  mkn::kul::env::SET("LD", ld ? ld->c_str() : nullptr);
+  EXPECT_NE(std::string::npos, cmd.find(file)) << cmd;
+  std::filesystem::remove_all(dir);
+}
+
 // clang on Windows targets the MSVC ABI: its driver resolves "-lfoo" by
 // searching for "foo.lib" (COFF/MSVC convention), not "libfoo.a" (GNU
 // convention) - the archive mkn produces for it must match, or linking fails
@@ -318,16 +341,18 @@ TEST(CompilerTests, ContextCompileCommandWithoutDefaultsToFull) {
   EXPECT_EQ("cc -flto a.cpp", c.compileCommandFor("a.cpp", {"lto"}));
 }
 
-// a directory whose name has a space, as maiken passes it (Dir::escm): -I, not -include
-TEST(CompilerTests, GccIncludeArgOfDirectoryWithSpace) {
+// a directory, its name with a space too: one -I argument as it is; a file: -include and the file
+TEST(CompilerTests, GccIncludeArgs) {
   auto const base = std::filesystem::temp_directory_path() / "mkn_kul_test with space";
   std::filesystem::create_directories(base / "inc");
+  mkn::kul::io::Writer((base / "pre.hpp").string()) << "";
   {  // left before removing it: Windows does not remove a working directory
     mkn::kul::os::PushDir const pushd(base.string());
-    auto const arg = GccCompiler{}.includeArg(mkn::kul::Dir("inc").escm());
-    EXPECT_EQ(arg.rfind("-I", 0), 0u) << arg;
-    auto const spaced = GccCompiler{}.includeArg(mkn::kul::Dir(base.string()).esc());
-    EXPECT_EQ(spaced.rfind("-I", 0), 0u) << spaced;
+    EXPECT_EQ(GccCompiler{}.includeArgs("inc"), std::vector<std::string>{"-Iinc"});
+    EXPECT_EQ(GccCompiler{}.includeArgs(base.string()),
+              std::vector<std::string>{"-I" + base.string()});
+    EXPECT_EQ(GccCompiler{}.includeArgs("pre.hpp"),
+              (std::vector<std::string>{"-include", "pre.hpp"}));
   }
   std::filesystem::remove_all(base);
 }
