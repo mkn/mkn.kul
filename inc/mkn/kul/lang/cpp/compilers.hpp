@@ -149,7 +149,7 @@ class Compilers {
 
   static CompilerIdentityDAO split(std::string const& raw) {
     CompilerIdentityDAO id;
-    auto const toks = mkn::kul::cli::asArgs(raw);
+    auto const toks = commandArgs(raw);
     if (toks.empty()) return id;
 
     size_t binaryIdx = 0;
@@ -210,12 +210,12 @@ class Compilers {
 
 // Out-of-line: resolves the linker/compiler binary via Compilers::INSTANCE(),
 // which needs GccCompiler complete, so these can't be defined in gcc.hpp.
-// a command's start as its argv: launchers (ccache ...), the binary (CC / CXX / LD may carry flags,
-//  split as written) and the compiler string's trailing words
+// a command's start as its argv: launchers (ccache ...), the binary (or CC / CXX / LD, with any
+//  flags they carry) and the compiler string's trailing words
 inline std::vector<std::string> commandStart(CompilerIdentityDAO const& id,
-                                             std::string const& bin) {
+                                             std::vector<std::string> const& bin) {
   std::vector<std::string> argv = id.prefix;
-  for (auto& w : mkn::kul::cli::asArgs(bin)) argv.push_back(std::move(w));
+  argv.insert(argv.end(), bin.begin(), bin.end());
   argv.insert(argv.end(), id.trailing.begin(), id.trailing.end());
   return argv;
 }
@@ -232,8 +232,8 @@ inline ProcessCapture GccCompiler::compileSource(CompileDAO& dao) const
   ProcessCapture pc;
   try {
     auto const id = Compilers::INSTANCE().identify(compiler);
-    std::string const bin =
-        mkn::kul::String::NO_CASE_CMP(fileType, "c") ? CC(id.binary) : CXX(id.binary);
+    auto const bin =
+        envCommand(mkn::kul::String::NO_CASE_CMP(fileType, "c") ? "CC" : "CXX", {id.binary});
 
     mkn::kul::Process p(commandStart(id, bin));
     if (env.compilationInfo.visibility_hidden) p.arg(hiddenVisibility());  // args may override
@@ -300,7 +300,7 @@ inline ProcessCapture GccCompiler::buildExecutable(LinkDAO& dao) const KTHROW(mk
   ProcessCapture pc;
   try {
     auto const id = Compilers::INSTANCE().identify(linker);
-    std::string const bin = LD(id.binary);
+    auto const bin = envCommand("LD", {id.binary});
     mkn::kul::Process p(commandStart(id, bin));
     for (std::string const& path : libPaths) p.arg("-L" + path);
     if (mode == Mode::STAT) p.arg("-static");
@@ -347,7 +347,8 @@ inline ProcessCapture GccCompiler::buildLibrary(LinkDAO& dao) const KTHROW(mkn::
   ProcessCapture pc;
   try {
     auto const id = Compilers::INSTANCE().identify(linker);
-    std::string const bin = (mode == Mode::SHAR) ? LD(id.binary) : id.binary;
+    auto const bin =
+        (mode == Mode::SHAR) ? envCommand("LD", {id.binary}) : std::vector<std::string>{id.binary};
     mkn::kul::Process p(commandStart(id, bin));
     if (mode == Mode::SHAR) p.arg("-shared").arg("-o");
     p.arg(lib);

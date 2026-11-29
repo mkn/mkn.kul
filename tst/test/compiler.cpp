@@ -118,6 +118,29 @@ TEST(CompilerTests, ClangScanDepsBesideTheCompiler) {
   mkn::kul::env::SET("MKN_CLANG_SCAN_DEPS", scan ? scan->c_str() : nullptr);
 }
 
+// a compiler string, or CC / CXX / LD, that is an existing file whole is that file: on Windows a
+//  path with single backslashes (as environment variables hold them), anywhere one with spaces
+TEST(CompilerTests, CommandNamingAFileIsTheFile) {
+  auto const dir = std::filesystem::temp_directory_path() / "mkn kul command";
+  std::filesystem::create_directories(dir);
+  auto const file = (dir / "my clang++.exe").string();  // native separators
+  {
+    mkn::kul::io::Writer{file} << "";
+  }
+  using mkn::kul::lang::commandArgs;
+  EXPECT_EQ(std::vector<std::string>{file}, commandArgs(file));
+  EXPECT_EQ((std::vector<std::string>{"clang++", "-m64"}), commandArgs("clang++ -m64"));
+  EXPECT_EQ(file, Compilers::INSTANCE().identify(file).binary);
+
+  auto const ld = mkn::kul::env::EXISTS("LD") ? std::optional<std::string>{mkn::kul::env::GET("LD")}
+                                              : std::nullopt;
+  mkn::kul::env::SET("LD", file.c_str());
+  auto const cmd = link(info("lib", "so"), Mode::NONE, {}, false);  // dry run, LD as the linker
+  mkn::kul::env::SET("LD", ld ? ld->c_str() : nullptr);
+  EXPECT_NE(std::string::npos, cmd.find(file)) << cmd;
+  std::filesystem::remove_all(dir);
+}
+
 // clang on Windows targets the MSVC ABI: its driver resolves "-lfoo" by
 // searching for "foo.lib" (COFF/MSVC convention), not "libfoo.a" (GNU
 // convention) - the archive mkn produces for it must match, or linking fails

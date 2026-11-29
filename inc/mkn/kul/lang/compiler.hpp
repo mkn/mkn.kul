@@ -31,6 +31,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef MKN_KUL_LANG_COMPILER_HPP
 #define MKN_KUL_LANG_COMPILER_HPP
 
+#include "mkn/kul/cli.hpp"
 #include "mkn/kul/except.hpp"
 #include "mkn/kul/lang/def.hpp"  // IWYU pragma: export
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -42,12 +43,21 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <filesystem>
 #include <initializer_list>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <vector>
 #include <exception>
 #include <utility>
 
 namespace mkn::kul::lang {
+
+// a compiler / linker string (settings, CC / CXX / LD) as arguments: split as a shell does, but a
+//  string that is an existing file whole is that file (C:\llvm\clang++.exe, /opt/my tools/cc)
+inline std::vector<std::string> commandArgs(std::string const& s) {
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(s, ec)) return {s};
+  return mkn::kul::cli::asArgs(s);
+}
 
 class ProcessCapture : public mkn::kul::ProcessCapture {
  public:

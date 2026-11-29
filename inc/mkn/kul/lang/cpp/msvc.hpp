@@ -108,9 +108,8 @@ class WINCompiler : public CCompiler {
     auto& dryRun = dao.dryRun;
 
     std::string const fileType = in.substr(in.rfind(".") + 1);
-    std::string cmd = mkn::kul::String::NO_CASE_CMP(fileType, "c") ? CC(compiler) : CXX(compiler);
-
-    mkn::kul::Process p(mkn::kul::cli::asArgs(cmd));  // the compiler string, or CC / CXX
+    mkn::kul::Process p(envCommand(mkn::kul::String::NO_CASE_CMP(fileType, "c") ? "CC" : "CXX",
+                                   commandArgs(compiler)));
     p.arg("-nologo");
     for (std::string const& s : args) p.arg(s);
     p.arg("-c").arg("-Fo" + out).arg(in);
@@ -138,7 +137,7 @@ class WINCompiler : public CCompiler {
     std::string exe = out + ".exe";
     mkOutDir(exe);
 
-    mkn::kul::Process p(mkn::kul::cli::asArgs(LD(linker)));
+    mkn::kul::Process p(envCommand("LD", commandArgs(linker)));
     p.arg("-OUT:" + mkn::kul::fsys::mini(exe)).arg("-nologo");
     for (std::string const& path : libPaths) p.arg("-LIBPATH:" + path);
     for (std::string const& d : dirs)
@@ -174,7 +173,8 @@ class WINCompiler : public CCompiler {
     if (mode == Mode::SHAR) lib = (out_dir / libName(env.compilationInfo, out_name)).string();
     std::string const imp = (out_dir / staticLib(out_name)).string();
 
-    mkn::kul::Process p(mkn::kul::cli::asArgs(mode == Mode::SHAR ? LD(linker) : linker));
+    mkn::kul::Process p(mode == Mode::SHAR ? envCommand("LD", commandArgs(linker))
+                                           : commandArgs(linker));
 
     mkOutDir(lib);
     mkOutDir(imp);

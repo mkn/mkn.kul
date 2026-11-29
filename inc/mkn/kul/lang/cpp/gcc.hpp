@@ -31,7 +31,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef MKN_KUL_LANG_CPP_GCC_HPP
 #define MKN_KUL_LANG_CPP_GCC_HPP
 
-#include "mkn/kul/cli.hpp"
 #include "mkn/kul/lang/compiler.hpp"
 #include "mkn/kul/string.hpp"
 #include "mkn/kul/defs.hpp"
@@ -116,6 +115,10 @@ class CCompiler : public Compiler {
   }
   static std::string LD(std::string deFault) {
     return mkn::kul::env::EXISTS("LD") ? mkn::kul::env::GET("LD") : deFault;
+  }
+  // var (CC / CXX / LD) as arguments when set (commandArgs: it may carry flags), else deFault
+  static std::vector<std::string> envCommand(char const* var, std::vector<std::string> deFault) {
+    return mkn::kul::env::EXISTS(var) ? commandArgs(mkn::kul::env::GET(var)) : std::move(deFault);
   }
 
  protected:
@@ -247,7 +250,7 @@ class GccCompiler : public CCompiler {
     if (in.rfind(".") == std::string::npos) KEXCEPT(Exception, "Unknown header type");
 
     std::string h = in.substr(in.rfind(".") + 1);
-    mkn::kul::Process p(mkn::kul::cli::asArgs(executableFor(h)));  // CC / CXX may carry flags
+    mkn::kul::Process p(commandArgs(executableFor(h)));  // CC / CXX may carry flags
     p.arg("-x").arg(isCSource(h) ? "c-header" : "c++-header").arg(in);
     for (std::string const& s : args) p.arg(s);
     for (std::string const& s : incs) p.arg("-I" + s);
