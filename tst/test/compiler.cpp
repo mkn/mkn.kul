@@ -8,6 +8,7 @@
 #include "mkn/kul/lang/cpp/gcc.hpp"
 #include "mkn/kul/lang/cpp/nvcc.hpp"
 #include "mkn/kul/lang/compiler.hpp"
+#include "mkn/kul/lang/dependencies.hpp"
 #include "mkn/kul/lang/def.hpp"
 #include "mkn/kul/io.hpp"
 #include "mkn/kul/os.hpp"
@@ -139,6 +140,45 @@ TEST(CompilerTests, CommandNamingAFileIsTheFile) {
   mkn::kul::env::SET("LD", ld ? ld->c_str() : nullptr);
   EXPECT_NE(std::string::npos, cmd.find(file)) << cmd;
   std::filesystem::remove_all(dir);
+}
+
+// dependency files as gcc / clang (-MMD -MF), nvcc and MSVC (-sourceDependencies) write them
+TEST(CompilerTests, DependencyFilesRead) {
+  using V = std::vector<std::string>;
+  namespace deps = mkn::kul::lang::dependencies;
+  EXPECT_EQ((V{"a.cpp", "h.hpp", "my dir/x.h", "$p.h"}),
+            deps::make("bin/a.o: a.cpp h.hpp \\\n  my\\ dir/x.h $$p.h\n"));
+  EXPECT_EQ((V{"a.cu", "/usr/cuda/x.h", "h.hpp"}),  // nvcc: a space before the colon
+            deps::make("a.o : a.cu \\\n    /usr/cuda/x.h \\\n    h.hpp\n"));
+  EXPECT_EQ((V{R"(C:\s\a.cpp)", "C:/s/h.hpp"}),  // Windows: drive colons, backslash separators
+            deps::make("C:\\b\\a.o: C:\\s\\a.cpp \\\r\n C:/s/h.hpp\r\n"));
+  EXPECT_EQ((V{"a.cpp"}), deps::make("a.o: a.cpp\nh.hpp:\n"));  // the first rule only
+  // gcc 14's escapes (a.cpp including "tab<TAB>here.h", "bs\ sp.h", "mid\dle.h", "sp ace.h"): a
+  //  run of backslashes before a space or tab is halved, an odd one escapes it
+  EXPECT_EQ((V{"a.cpp", "tab\there.h", R"(bs\ sp.h)", R"(mid\dle.h)", "sp ace.h"}),
+            deps::make("a.o: a.cpp tab\\\there.h bs\\\\\\ sp.h mid\\dle.h sp\\ ace.h\n"));
+  EXPECT_EQ((V{R"(C:\src\ my.h)", R"(x\)", "y"}), deps::make("a.o: C:\\src\\\\\\ my.h x\\\\ y\n"));
+  EXPECT_EQ(V{}, deps::make(""));
+
+  auto const json = R"({
+    "Version": "1.2",
+    "Data": {
+      "Source": "c:\\src\\a b\\a.cpp",
+      "ProvidedModule": "",
+      "Includes": [ "c:\\src\\h.hpp" , "c:\\inc\\q\"uote\u00e9.h" ],
+      "ImportedModules": [], "ImportedHeaderUnits": []
+    }
+  })";
+  EXPECT_EQ((V{R"(c:\src\a b\a.cpp)", R"(c:\src\h.hpp)", "c:\\inc\\q\"uote\xc3\xa9.h"}),
+            deps::msvc(json));
+  EXPECT_EQ(V{}, deps::msvc("{}"));
+  EXPECT_EQ((V{"C:/src/\xF0\x9F\x98\x80.cpp"}),  // a surrogate pair: one character
+            deps::msvc(R"({"Source": "C:/src/\uD83D\uDE00.cpp"})"));
+
+  auto const* gcc = gcc_like("g++");
+  ASSERT_TRUE(gcc);
+  EXPECT_EQ((V{"-MMD", "-MF", "x.d"}), gcc->dependencyArgs("x.d"));
+  EXPECT_FALSE(gcc->dependencies("no such file.d"));
 }
 
 // clang on Windows targets the MSVC ABI: its driver resolves "-lfoo" by

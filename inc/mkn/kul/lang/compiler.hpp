@@ -42,6 +42,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <unordered_map>
@@ -172,6 +173,13 @@ class Compiler {
   virtual ProcessCapture buildExecutable(LinkDAO& dao) const KTHROW(mkn::kul::Exception) = 0;
 
   virtual ProcessCapture buildLibrary(LinkDAO& dao) const KTHROW(mkn::kul::Exception) = 0;
+
+  // a dependency file: the arguments making a compile write to file the files it read (none: a
+  //  compiler without them), and those files read back from it, none if it cannot be read
+  virtual std::vector<std::string> dependencyArgs(std::string const& /*file*/) const { return {}; }
+  virtual std::optional<std::vector<std::string>> dependencies(std::string const& /*file*/) const {
+    return std::nullopt;
+  }
 
   // C++20 named modules: a compiler without them (the default) gives no arguments and no scan;
   //  a build provides each module from one unit, compiled with moduleOutputArgs, before the units

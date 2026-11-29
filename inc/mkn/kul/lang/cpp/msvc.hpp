@@ -36,12 +36,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/string.hpp"
 #include "mkn/kul/except.hpp"
 #include "mkn/kul/lang/compiler.hpp"
+#include "mkn/kul/lang/dependencies.hpp"
 #include "mkn/kul/map.hpp"
 #include "mkn/kul/os.hpp"
 #include "mkn/kul/proc.hpp"
 
 #include <exception>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -211,6 +213,15 @@ class WINCompiler : public CCompiler {
 
   std::vector<std::string> includeArgs(std::string const& inc) const override {
     return {"-I" + inc};
+  }
+
+  // JSON (Visual Studio 2019 16.7 or newer)
+  std::vector<std::string> dependencyArgs(std::string const& file) const override {
+    return {"-sourceDependencies", file};
+  }
+  std::optional<std::vector<std::string>> dependencies(std::string const& file) const override {
+    if (auto const text = lang::dependencies::read(file)) return lang::dependencies::msvc(*text);
+    return std::nullopt;
   }
 
   CCompiler_Type type() const override { return CCompiler_Type::WIN; }
