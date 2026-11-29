@@ -32,6 +32,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define MKN_KUL_LANG_CPP_GCC_HPP
 
 #include "mkn/kul/lang/compiler.hpp"
+#include "mkn/kul/lang/dependencies.hpp"
 #include "mkn/kul/string.hpp"
 #include "mkn/kul/defs.hpp"
 #include "mkn/kul/env.hpp"
@@ -43,6 +44,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <system_error>
 #include <unordered_set>
 #include <initializer_list>
@@ -268,6 +270,15 @@ class GccCompiler : public CCompiler {
     std::error_code ec;
     if (std::filesystem::is_directory(inc, ec)) return {"-I" + inc};
     return {"-include", inc};
+  }
+
+  // make format, non system headers (nvcc's toolkit headers among them)
+  std::vector<std::string> dependencyArgs(std::string const& file) const override {
+    return {"-MMD", "-MF", file};
+  }
+  std::optional<std::vector<std::string>> dependencies(std::string const& file) const override {
+    if (auto const text = lang::dependencies::read(file)) return lang::dependencies::make(*text);
+    return std::nullopt;
   }
 
   CCompiler_Type type() const override { return CCompiler_Type::GCC; }
