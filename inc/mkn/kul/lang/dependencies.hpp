@@ -38,7 +38,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <fstream>
 #include <iterator>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -54,9 +53,10 @@ inline std::optional<std::string> read(std::string const& file) {
 }
 
 // make format (gcc / clang -MMD -MF, nvcc): the prerequisites of the first rule, its source first.
-//  The target ends at the first ':' before whitespace (not C:\ / C:/); "\ " is a space in a name,
-//  a backslash before a line end continues the line, "$$" is '$', other backslashes are as they
-//  are (Windows separators)
+//  The target ends at the first ':' before whitespace (not C:\ / C:/). Backslashes before a space,
+//  tab, '#' or line end come in a run, as gcc writes them: 2n+1 are n backslashes and that
+//  character in the name, 2n are n backslashes and the character as it is (a separator, a line
+//  continued by one more); "$$" is '$'; other backslashes are as they are (Windows separators)
 inline std::vector<std::string> make(std::string_view const text) {
   std::vector<std::string> files;
   std::size_t i = 0;
@@ -71,18 +71,28 @@ inline std::vector<std::string> make(std::string_view const text) {
   };
   for (++i; i < text.size(); ++i) {
     char const c = text[i];
-    if (c == '\\' && i + 1 < text.size()) {
-      char const n = text[i + 1];
-      if (n == '\n' || (n == '\r' && i + 2 < text.size() && text[i + 2] == '\n')) {  // continues
-        end_word();
-        i += n == '\n' ? 1 : 2;
+    if (c == '\\') {
+      std::size_t run = 1;
+      while (i + run < text.size() && text[i + run] == '\\') ++run;
+      char const n = i + run < text.size() ? text[i + run] : '\0';
+      bool const eol =
+          n == '\n' || (n == '\r' && i + run + 1 < text.size() && text[i + run + 1] == '\n');
+      if (n == ' ' || n == '\t' || n == '#' || eol) {
+        word.append(run / 2, '\\');
+        i += run - 1;                // at the last backslash
+        if (run % 2 == 0) continue;  // the character as it is, next
+        if (eol) {                   // continues
+          end_word();
+          i += n == '\n' ? 1 : 2;
+        } else {
+          word += n;
+          ++i;
+        }
         continue;
       }
-      if (n == ' ' || n == '#') {
-        word += n;
-        ++i;
-        continue;
-      }
+      word.append(run, '\\');  // separators
+      i += run - 1;
+      continue;
     }
     if (c == '$' && i + 1 < text.size() && text[i + 1] == '$') {
       word += '$';
@@ -109,11 +119,33 @@ inline std::optional<std::string> json_string(std::string_view const text, std::
     } else if (c < 0x800) {
       out += static_cast<char>(0xC0 | (c >> 6));
       out += static_cast<char>(0x80 | (c & 0x3F));
-    } else {
+    } else if (c < 0x10000) {
       out += static_cast<char>(0xE0 | (c >> 12));
       out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
       out += static_cast<char>(0x80 | (c & 0x3F));
+    } else {
+      out += static_cast<char>(0xF0 | (c >> 18));
+      out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+      out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+      out += static_cast<char>(0x80 | (c & 0x3F));
     }
+  };
+  auto const hex4 = [&](std::size_t const at) -> std::optional<std::uint32_t> {  // text[at, at + 4)
+    if (at + 4 > text.size()) return std::nullopt;
+    std::uint32_t v = 0;
+    for (std::size_t k = at; k < at + 4; ++k) {
+      char const h = text[k];
+      v <<= 4;
+      if (h >= '0' && h <= '9')
+        v |= static_cast<std::uint32_t>(h - '0');
+      else if (h >= 'a' && h <= 'f')
+        v |= static_cast<std::uint32_t>(h - 'a' + 10);
+      else if (h >= 'A' && h <= 'F')
+        v |= static_cast<std::uint32_t>(h - 'A' + 10);
+      else
+        return std::nullopt;
+    }
+    return v;
   };
   for (++i; i < text.size(); ++i) {
     char const c = text[i];
@@ -142,12 +174,18 @@ inline std::optional<std::string> json_string(std::string_view const text, std::
       case 'f':
         out += '\f';
         break;
-      case 'u': {
-        if (i + 4 >= text.size()) return std::nullopt;
-        std::uint32_t c16 = 0;
-        std::istringstream(std::string(text.substr(i + 1, 4))) >> std::hex >> c16;
-        utf8(c16);
+      case 'u': {  // a UTF-16 unit; a high and a low surrogate are one character
+        auto const u = hex4(i + 1);
+        if (!u) return std::nullopt;
         i += 4;
+        if (*u >= 0xD800 && *u < 0xDC00 && i + 2 < text.size() && text[i + 1] == '\\' &&
+            text[i + 2] == 'u')
+          if (auto const lo = hex4(i + 3); lo && *lo >= 0xDC00 && *lo < 0xE000) {
+            utf8(0x10000 + ((*u - 0xD800) << 10) + (*lo - 0xDC00));
+            i += 6;
+            break;
+          }
+        utf8(*u);
         break;
       }
       default:
