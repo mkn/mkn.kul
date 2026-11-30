@@ -96,10 +96,12 @@ class Span {
   SIZE s = 0;
 };
 
+// a Span of c's elements as c.data() gives them (const kept)
 template <typename Container, typename SIZE = size_t>
 auto to_span(Container& c) {
   static_assert(is_span_like_v<Container>, "Container is not Span-able");
-  return Span<typename Container::value_type>{c.data(), c.size()};
+  using T = std::remove_pointer_t<decltype(c.data())>;
+  return Span<T, SIZE>{c.data(), static_cast<SIZE>(c.size())};
 }
 
 // a Span over owner's values, owner kept alive by the shared_ptr: an allocation (a std::vector) or
@@ -128,7 +130,7 @@ class SpanSet {
     for (auto const& span : m_spans) m_size += span.size();
   }
 
-  void push_back(span_type const& span) {
+  void push_back(span_type const span) {  // a copy: one of this set's spans stays valid
     m_spans.push_back(span);
     m_size += span.size();
   }
@@ -158,11 +160,13 @@ std::shared_ptr<SpanSet<T, SIZE>> owned_span_set(Owner owner, std::vector<SIZE> 
   };
   auto held = std::make_shared<Held>(Held{std::move(owner), {}});
   auto* at = held->owner.data();
-  auto const* const end = at + held->owner.size();
+  std::size_t left = held->owner.size();  // counted: no pointer past the owner's end
   for (auto const size : sizes) {
-    if (at + size > end) throw std::out_of_range("owned_span_set: the sizes exceed the owner");
+    if (static_cast<std::size_t>(size) > left)
+      throw std::out_of_range("owned_span_set: the sizes exceed the owner");
     held->set.push_back(Span<T, SIZE>{at, size});
     at += size;
+    left -= static_cast<std::size_t>(size);
   }
   return {held, &held->set};  // shares held, points at its set
 }

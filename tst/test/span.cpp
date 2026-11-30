@@ -119,3 +119,27 @@ TEST(owned_span_set, constValues) {
   EXPECT_EQ(set->size(), 3u);
   EXPECT_EQ((*set)[1][1], 2.);
 }
+
+TEST(to_span, keepsConst) {
+  std::vector<double> v{1, 2};
+  mkn::kul::Span<double const> const cs{v};
+  auto const s = mkn::kul::to_span(cs);
+  static_assert(std::is_same_v<decltype(s), mkn::kul::Span<double const> const>);
+  EXPECT_EQ(s[1], 2.);
+  auto const m = mkn::kul::to_span(v);
+  static_assert(std::is_same_v<decltype(m), mkn::kul::Span<double> const>);
+}
+
+TEST(SpanSet, pushBackOfItsOwnSpan) {
+  std::vector<double> a{1, 2};
+  mkn::kul::SpanSet<double> set{{mkn::kul::Span<double>{a}}};
+  for (int i = 0; i < 64; ++i) set.push_back(*set.begin());  // reallocations on the way
+  EXPECT_EQ(set.spans(), 65u);
+  EXPECT_EQ(set.size(), 130u);
+}
+
+TEST(owned_span_set, exactFitAndEmptySpans) {
+  auto set = mkn::kul::owned_span_set<double>(std::vector<double>(3), std::vector<size_t>{0, 3, 0});
+  EXPECT_EQ(set->spans(), 3u);
+  EXPECT_EQ(set->size(), 3u);
+}
