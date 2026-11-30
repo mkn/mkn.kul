@@ -143,3 +143,20 @@ TEST(owned_span_set, exactFitAndEmptySpans) {
   EXPECT_EQ(set->spans(), 3u);
   EXPECT_EQ(set->size(), 3u);
 }
+
+TEST(Span, setters) {
+  std::vector<double> a{1, 2, 3}, b{4, 5};
+  mkn::kul::Span<double> span{a};
+  span.set_size(2);
+  EXPECT_EQ(span.size(), 2u);
+  EXPECT_EQ(span.end(), a.data() + 2);
+  span.set_data(b.data());
+  EXPECT_EQ(span[1], 5.);
+  *span.size_address() = 1;  // as an atomic update would
+  EXPECT_EQ(span.size(), 1u);
+
+  span = {a.data() + 1, 2};  // both at once
+  EXPECT_EQ(span.data(), a.data() + 1);
+  EXPECT_EQ(span.size(), 2u);
+  EXPECT_EQ(span[1], 3.);
+}

@@ -45,6 +45,11 @@ public:
 
   SIZE const& size() const;
 
+  void  set_data(T* ptr);         // pointed elsewhere
+  void  set_size(SIZE s);         // e.g. values appended past it
+  SIZE* size_address();           // for atomic updates of the size
+  // both at once: span = {ptr, size};
+
   template <typename C, std::enable_if_t<is_span_like_v<C>, bool> = 0>
   void  reset(C& c);
 
