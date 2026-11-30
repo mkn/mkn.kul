@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 TEST(Span, init) {
@@ -94,4 +95,27 @@ TEST(owned_span, viewsMemoryOwnedElsewhere) {
   EXPECT_EQ(span->data(), values->data());
   values.reset();  // the handle keeps them
   EXPECT_EQ((*span)[1], 2.);
+}
+
+TEST(owned_span, constValues) {
+  auto const span = mkn::kul::owned_span<double const>(std::vector<double>(2, 3.));
+  static_assert(std::is_same_v<decltype(span->data()), double const*>);
+  EXPECT_EQ((*span)[1], 3.);
+
+  struct ReadOnly {  // memory only read through the handle
+    std::shared_ptr<std::vector<double> const> keep;
+    double const* data() const { return keep->data(); }
+    size_t size() const { return keep->size(); }
+  };
+  auto const ro = mkn::kul::owned_span<double const>(
+      ReadOnly{std::make_shared<std::vector<double> const>(std::vector<double>{4, 5})});
+  EXPECT_EQ((*ro)[1], 5.);
+}
+
+TEST(owned_span_set, constValues) {
+  auto const set = mkn::kul::owned_span_set<double const>(std::vector<double>{0, 1, 2},
+                                                          std::vector<size_t>{1, 2});
+  static_assert(std::is_same_v<decltype((*set)[0].data()), double const*>);
+  EXPECT_EQ(set->size(), 3u);
+  EXPECT_EQ((*set)[1][1], 2.);
 }
