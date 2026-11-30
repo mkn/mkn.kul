@@ -4,6 +4,10 @@
 
 #include "mkn/kul/span.hpp"
 
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
 TEST(Span, init) {
   {
     std::vector<double> v{1, 2, 3};
@@ -21,52 +25,73 @@ TEST(Span, init) {
   for (auto const& d0 : span) EXPECT_EQ(d0, i++);
 }
 
-TEST(SpanSet, containsCorrectData) {
-  mkn::kul::SpanSet<double> spanset{std::vector<size_t>{2, 2, 2}};
-  mkn::kul::Span<double> raw = spanset.raw();
-  std::vector<double> vals{1, 5, 5, 3, 4, 5};
-  for (size_t i = 0; i < 6; i++) raw[i] = vals[i];
-  size_t i = 0;
-  for (auto const& span : spanset)
-    for (auto const& d0 : span) EXPECT_EQ(d0, vals[i++]);
-}
+TEST(owned_span_set, carvesOneAllocation) {
+  auto set = mkn::kul::owned_span_set<double>(std::vector<double>(6), std::vector<size_t>{1, 2, 3});
+  EXPECT_EQ(set->spans(), 3u);
+  EXPECT_EQ(set->size(), 6u);
+  EXPECT_EQ((*set)[1].data(), (*set)[0].data() + 1);  // one block, in turn
+  EXPECT_EQ((*set)[2].data(), (*set)[0].data() + 3);
 
-TEST(SpanSet, unequalSizes) {
-  mkn::kul::SpanSet<double> spanset{std::vector<size_t>{1, 2, 3}};
-  EXPECT_EQ(spanset.size(), 6u);
-  EXPECT_EQ(spanset.displs(), (std::vector<size_t>{0, 1, 3}));
-
-  auto raw = spanset.raw();
-  for (size_t i = 0; i < raw.size(); i++) raw[i] = static_cast<double>(i);  // 0 | 1 2 | 3 4 5
-
+  double v = 0;
+  for (auto span : *set)
+    for (auto& d : span) d = v++;  // 0 | 1 2 | 3 4 5
   std::vector<std::vector<double>> const expected{{0}, {1, 2}, {3, 4, 5}};
-  for (size_t i = 0; i < expected.size(); i++) {
-    auto const span = spanset[i];
-    EXPECT_EQ(std::vector<double>(span.begin(), span.end()), expected[i]) << i;
-  }
-
-  size_t i = 0;
-  for (auto const& span : spanset)
-    EXPECT_EQ(std::vector<double>(span.begin(), span.end()), expected[i++]);
-  EXPECT_EQ(i, expected.size());
-
-  auto const& cspanset = spanset;
-  i = 0;
-  for (auto const& span : cspanset)
-    EXPECT_EQ(std::vector<double>(span.begin(), span.end()), expected[i++]);
-  EXPECT_EQ(i, expected.size());
+  for (size_t i = 0; i < expected.size(); i++)
+    EXPECT_EQ(std::vector<double>((*set)[i].begin(), (*set)[i].end()), expected[i]) << i;
 }
 
-TEST(SpanSet, iterators) {
-  mkn::kul::SpanSet<double> spanset{std::vector<size_t>{2, 0, 1}};
-  auto it = spanset.begin();
-  EXPECT_TRUE(it != spanset.end());
+TEST(owned_span_set, emptySpans) {
+  auto set = mkn::kul::owned_span_set<double>(std::vector<double>(3), std::vector<size_t>{2, 0, 1});
+  auto it = set->begin();
   EXPECT_EQ((*it).size(), 2u);
   EXPECT_EQ((*++it).size(), 0u);  // empty span in the middle
   EXPECT_EQ((*++it).size(), 1u);
-  EXPECT_TRUE(++it == spanset.end());
-  EXPECT_TRUE(spanset.cbegin() != spanset.cend());
+  EXPECT_TRUE(++it == set->end());
 
-  mkn::kul::SpanSet<double> const empty{std::vector<size_t>{}};
-  EXPECT_TRUE(empty.begin() == empty.end());
+  auto const none = mkn::kul::owned_span_set<double>(std::vector<double>{}, std::vector<size_t>{});
+  EXPECT_TRUE(none->begin() == none->end());
+}
+
+TEST(owned_span_set, refusesSizesPastTheOwner) {
+  EXPECT_THROW(mkn::kul::owned_span_set<double>(std::vector<double>(2), std::vector<size_t>{1, 2}),
+               std::out_of_range);
+}
+
+TEST(SpanSet, spansAnywhereInMemory) {
+  std::vector<double> a{1, 2}, b{3, 4, 5};  // two allocations
+  mkn::kul::SpanSet<double> set{{mkn::kul::Span<double>{a}, mkn::kul::Span<double>{b}}};
+  EXPECT_EQ(set.spans(), 2u);
+  EXPECT_EQ(set.size(), 5u);
+  set[1][0] = 30;  // a view: writes reach the memory it spans
+  EXPECT_EQ(b[0], 30);
+
+  std::vector<double> c{6};
+  set.push_back(mkn::kul::Span<double>{c});
+  EXPECT_EQ(set.size(), 6u);
+  std::vector<double> seen;
+  for (auto const& span : set) seen.insert(seen.end(), span.begin(), span.end());
+  EXPECT_EQ(seen, (std::vector<double>{1, 2, 30, 4, 5, 6}));
+}
+
+TEST(owned_span, ownsAnAllocation) {
+  auto span = mkn::kul::owned_span<double>(std::vector<double>(3, 2.));
+  EXPECT_EQ(span->size(), 3u);
+  for (auto const& v : *span) EXPECT_EQ(v, 2.);
+  auto const copy = span;  // shared: the values live while any copy does
+  span.reset();
+  EXPECT_EQ((*copy)[2], 2.);
+}
+
+TEST(owned_span, viewsMemoryOwnedElsewhere) {
+  // a handle on memory something else owns (e.g. a python array): no copy of the values
+  struct Handle {
+    std::shared_ptr<std::vector<double>> keep;
+    double* data() { return keep->data(); }
+    size_t size() const { return keep->size(); }
+  };
+  auto values = std::make_shared<std::vector<double>>(std::vector<double>{1, 2});
+  auto span = mkn::kul::owned_span<double>(Handle{values});
+  EXPECT_EQ(span->data(), values->data());
+  values.reset();  // the handle keeps them
+  EXPECT_EQ((*span)[1], 2.);
 }
