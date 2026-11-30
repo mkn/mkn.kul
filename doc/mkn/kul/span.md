@@ -16,13 +16,14 @@ Specialize `is_span_like<T>` to make a custom type constructible from / assignab
 
 ## class `Span<T, SIZE>`
 
-Non-owning view over a contiguous range.
+Non-owning view over a contiguous range. Its accessors are `MKN_KUL_FN_SIG_ALL`: host and device
+code when mkn.gpu defines that.
 
 ```cpp
 template <typename T, typename SIZE = size_t>
 class Span {
 public:
-  using value_type = T;
+  using value_type = std::decay_t<T>;
 
   Span();
   Span(T* ptr_, SIZE s_);
@@ -36,6 +37,7 @@ public:
 
   auto  data();
   auto  data()  const;
+  T const* cdata() const;
   auto  begin();
   auto  begin() const;
   auto  end();
@@ -53,40 +55,55 @@ public:
 
 ## class `SpanSet<T, SIZE>`
 
-A set of non-owning sub-spans backed by a single buffer, with displacement tracking (useful for MPI-style layouts).
+Non-owning view of spans anywhere in memory (separate allocations, or one buffer's parts): each span
+a pointer and a size.
 
 ```cpp
 template <typename T, typename SIZE = size_t>
-struct SpanSet {
+class SpanSet {
+public:
   using value_type = T;
+  using span_type  = Span<T, SIZE>;
 
   SpanSet();
-  SpanSet(std::vector<SIZE>&& sizes_);
-  SpanSet(SpanSet&&);
+  SpanSet(std::vector<span_type> spans);
 
-  Span<T, SIZE> operator[](SIZE i);
-  Span<T, SIZE> operator[](SIZE i) const;
+  void push_back(span_type span);
 
-  T*            data();
-  T*            data() const;
+  span_type operator[](std::size_t i) const;
+  auto begin() const;                  // over the spans
+  auto end()   const;
 
-  Span<T, SIZE> raw();          // view over the entire backing buffer
-  Span<T, SIZE> raw() const;
-
-  auto begin();
-  auto cbegin() const;
-  auto end();
-  auto cend() const;
-
-  SIZE const&              size()   const;
-  std::vector<SIZE> const& sizes()  const;
-  std::vector<SIZE> const& displs() const;  // displacements into backing buffer
+  SIZE const& size()  const;           // the values of every span
+  std::size_t spans() const;           // how many spans
 };
+```
+
+## Owning views
+
+```cpp
+// a Span over owner's values, owner kept alive by the shared_ptr
+template <typename T, typename SIZE = size_t, typename Owner>
+std::shared_ptr<Span<T, SIZE>> owned_span(Owner owner);
+
+// spans of sizes in turn over owner's values, owner kept alive by the shared_ptr; throws
+//  std::out_of_range if the sizes exceed the owner
+template <typename T, typename SIZE = size_t, typename Owner>
+std::shared_ptr<SpanSet<T, SIZE>> owned_span_set(Owner owner, std::vector<SIZE> const& sizes);
+```
+
+`Owner` is any span-like type (`data()`, `size()`): a `std::vector` of any allocator, so the view
+owns its values, or a handle on memory owned elsewhere. The shared_ptr owns the owner and points at
+the view (shared_ptr's aliasing constructor): callers see a `Span` / `SpanSet` either way. `T` may
+be const. One buffer of runtime sized spans (e.g. a message per rank):
+
+```cpp
+auto set = mkn::kul::owned_span_set<double>(std::vector<double>(n), sizes);
 ```
 
 ## Free function
 
 ```cpp
 template <typename Container, typename SIZE = size_t>
-auto to_span(Container& c);   // returns Span<value_type, SIZE>
+auto to_span(Container& c);   // Span<element of c.data(), SIZE>: const kept
 ```

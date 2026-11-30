@@ -31,11 +31,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef MKN_KUL_SPAN_HPP_
 #define MKN_KUL_SPAN_HPP_
 
+// Span: a view of contiguous values. SpanSet: a view of spans anywhere in memory. owned_span,
+//  owned_span_set: shared views of memory something keeps alive (an allocation of their own, or
+//  memory owned elsewhere), one block carved into spans for the set
+
 #include "mkn/kul/decltype.hpp"
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <vector>
+#include <memory>
 #include <cstddef>
-#include <numeric>
+#include <stdexcept>
 #include <utility>
 #include <type_traits>
 
@@ -55,22 +61,23 @@ auto constexpr is_span_like_v = is_span_like<T>::value;
 template <typename T, typename SIZE = size_t>
 class Span {
  public:
-  using value_type = T;
+  using value_type = std::decay_t<T>;
 
   Span() = default;
-  Span(T* ptr_, SIZE s_) : ptr{ptr_}, s{s_} {}
+  MKN_KUL_FN_SIG_ALL Span(T* ptr_, SIZE s_) : ptr{ptr_}, s{s_} {}
   template <typename C, std::enable_if_t<is_span_like_v<C>, bool> = 0>
   Span(C& c) : Span{c.data(), static_cast<SIZE>(c.size())} {}
 
-  auto& operator[](SIZE i) { return ptr[i]; }
-  auto const& operator[](SIZE i) const { return ptr[i]; }
-  auto data() { return ptr; }
-  auto data() const { return ptr; }
-  auto begin() { return ptr; }
-  auto begin() const { return ptr; }
-  auto end() { return ptr + s; }
-  auto end() const { return ptr + s; }
-  SIZE const& size() const { return s; }
+  MKN_KUL_FN_SIG_ALL_RET auto& operator[](SIZE i) { return ptr[i]; }
+  MKN_KUL_FN_SIG_ALL_RET auto const& operator[](SIZE i) const { return ptr[i]; }
+  MKN_KUL_FN_SIG_ALL_RET auto data() { return ptr; }
+  MKN_KUL_FN_SIG_ALL_RET auto data() const { return ptr; }
+  MKN_KUL_FN_SIG_ALL_RET T const* cdata() const { return ptr; }
+  MKN_KUL_FN_SIG_ALL_RET auto begin() { return ptr; }
+  MKN_KUL_FN_SIG_ALL_RET auto begin() const { return ptr; }
+  MKN_KUL_FN_SIG_ALL_RET auto end() { return ptr + s; }
+  MKN_KUL_FN_SIG_ALL_RET auto end() const { return ptr + s; }
+  MKN_KUL_FN_SIG_ALL_RET SIZE const& size() const { return s; }
 
   template <typename C, std::enable_if_t<is_span_like_v<C>, bool> = 0>
   void reset(C& c) {
@@ -89,81 +96,80 @@ class Span {
   SIZE s = 0;
 };
 
+// a Span of c's elements as c.data() gives them (const kept)
 template <typename Container, typename SIZE = size_t>
 auto to_span(Container& c) {
   static_assert(is_span_like_v<Container>, "Container is not Span-able");
-  return Span<typename Container::value_type>{c.data(), c.size()};
+  using T = std::remove_pointer_t<decltype(c.data())>;
+  return Span<T, SIZE>{c.data(), static_cast<SIZE>(c.size())};
 }
 
+// a Span over owner's values, owner kept alive by the shared_ptr: an allocation (a std::vector) or
+//  a handle on memory owned elsewhere, the caller sees a Span either way
+template <typename T, typename SIZE = size_t, typename Owner>
+std::shared_ptr<Span<T, SIZE>> owned_span(Owner owner) {
+  static_assert(is_span_like_v<Owner>, "Owner is not Span-able");
+  struct Held {
+    Owner owner;
+    Span<T, SIZE> span;
+  };
+  auto held = std::make_shared<Held>(Held{std::move(owner), {}});
+  held->span = Span<T, SIZE>{held->owner.data(), static_cast<SIZE>(held->owner.size())};
+  return {held, &held->span};  // shares held, points at its span
+}
+
+// spans anywhere in memory, owning none of it
 template <typename T, typename SIZE = size_t>
-struct SpanSet {
+class SpanSet {
  public:
   using value_type = T;
-  using SpanSet_ = SpanSet<T, SIZE>;
+  using span_type = Span<T, SIZE>;
 
   SpanSet() = default;
-
-  SpanSet(std::vector<SIZE>&& sizes_)
-      : m_size{std::accumulate(sizes_.begin(), sizes_.end(), SIZE{0})},
-        m_sizes(std::move(sizes_)),
-        m_displs(m_sizes.size()),
-        m_vec(m_size) {
-    SIZE off = 0;
-    for (std::size_t i = 0; i < m_sizes.size(); ++i) {
-      m_displs[i] = off;
-      off += m_sizes[i];
-    }
+  SpanSet(std::vector<span_type> spans) : m_spans{std::move(spans)} {
+    for (auto const& span : m_spans) m_size += span.size();
   }
 
-  SpanSet(SpanSet_&& from)
-      : m_size{from.m_size},
-        m_sizes{std::move(from.m_sizes)},
-        m_displs{std::move(from.m_displs)},
-        m_vec{std::move(from.m_vec)} {}
+  void push_back(span_type const span) {  // a copy: one of this set's spans stays valid
+    m_spans.push_back(span);
+    m_size += span.size();
+  }
 
-  Span<T, SIZE> operator[](SIZE i) { return {m_vec.data() + m_displs[i], m_sizes[i]}; }
-  Span<T, SIZE> operator[](SIZE i) const { return {m_vec.data() + m_displs[i], m_sizes[i]}; }
+  span_type operator[](std::size_t i) const { return m_spans[i]; }
 
-  T* data() { return m_vec.data(); }
-  T* data() const { return m_vec.data(); }
+  auto begin() const { return m_spans.begin(); }
+  auto end() const { return m_spans.end(); }
 
-  Span<T, SIZE> raw() { return {m_vec.data(), m_size}; }
-  Span<T, SIZE> raw() const { return {m_vec.data(), m_size}; }
-
-  template <typename SV, typename V>
-  struct Iterator {
-    Iterator& operator++() {
-      ++idx;
-      return *this;
-    }
-    bool operator==(Iterator const& that) const { return idx == that.idx; }
-    bool operator!=(Iterator const& that) const { return idx != that.idx; }
-    Span<V, SIZE> operator*() const {
-      return {sv->m_vec.data() + sv->m_displs[idx], sv->m_sizes[idx]};
-    }
-
-    SV* sv = nullptr;
-    std::size_t idx = 0;
-  };
-  using iterator = Iterator<SpanSet_, T>;
-  using const_iterator = Iterator<SpanSet_ const, T const>;
-
-  iterator begin() { return {this, 0}; }
-  iterator end() { return {this, m_sizes.size()}; }
-  const_iterator begin() const { return {this, 0}; }
-  const_iterator end() const { return {this, m_sizes.size()}; }
-  const_iterator cbegin() const { return begin(); }
-  const_iterator cend() const { return end(); }
-
+  // the values of every span
   SIZE const& size() const { return m_size; }
-  std::vector<SIZE> const& sizes() const { return m_sizes; }
-  std::vector<SIZE> const& displs() const { return m_displs; }
+  std::size_t spans() const { return m_spans.size(); }
 
  private:
+  std::vector<span_type> m_spans;
   SIZE m_size = 0;
-  std::vector<SIZE> m_sizes, m_displs;
-  std::vector<T> m_vec;
 };
+
+// spans of sizes in turn over owner's values (one block, carved), owner kept alive by the
+//  shared_ptr: an allocation (a std::vector, any allocator) or a handle on memory owned elsewhere
+template <typename T, typename SIZE = size_t, typename Owner>
+std::shared_ptr<SpanSet<T, SIZE>> owned_span_set(Owner owner, std::vector<SIZE> const& sizes) {
+  static_assert(is_span_like_v<Owner>, "Owner is not Span-able");
+  struct Held {
+    Owner owner;
+    SpanSet<T, SIZE> set;
+  };
+  auto held = std::make_shared<Held>(Held{std::move(owner), {}});
+  auto* at = held->owner.data();
+  std::size_t left = held->owner.size();  // counted: no pointer past the owner's end
+  for (auto const size : sizes) {
+    if (static_cast<std::size_t>(size) > left)
+      throw std::out_of_range("owned_span_set: the sizes exceed the owner");
+    held->set.push_back(Span<T, SIZE>{at, size});
+    at += size;
+    left -= static_cast<std::size_t>(size);
+  }
+  return {held, &held->set};  // shares held, points at its set
+}
 
 }  // namespace kul
 }  // namespace mkn
