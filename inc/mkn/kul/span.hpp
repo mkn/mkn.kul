@@ -68,15 +68,12 @@ class Span {
   template <typename C, std::enable_if_t<is_span_like_v<C>, bool> = 0>
   Span(C& c) : Span{c.data(), static_cast<SIZE>(c.size())} {}
 
-  MKN_KUL_FN_SIG_ALL_RET auto& operator[](SIZE i) { return ptr[i]; }
-  MKN_KUL_FN_SIG_ALL_RET auto const& operator[](SIZE i) const { return ptr[i]; }
-  MKN_KUL_FN_SIG_ALL_RET auto data() { return ptr; }
-  MKN_KUL_FN_SIG_ALL_RET auto data() const { return ptr; }
+  // a view: its constness is its own, not its elements' (as std::span), Span<T const> for read only
+  MKN_KUL_FN_SIG_ALL_RET T& operator[](SIZE i) const { return ptr[i]; }
+  MKN_KUL_FN_SIG_ALL_RET T* data() const { return ptr; }
   MKN_KUL_FN_SIG_ALL_RET T const* cdata() const { return ptr; }
-  MKN_KUL_FN_SIG_ALL_RET auto begin() { return ptr; }
-  MKN_KUL_FN_SIG_ALL_RET auto begin() const { return ptr; }
-  MKN_KUL_FN_SIG_ALL_RET auto end() { return ptr + s; }
-  MKN_KUL_FN_SIG_ALL_RET auto end() const { return ptr + s; }
+  MKN_KUL_FN_SIG_ALL_RET T* begin() const { return ptr; }
+  MKN_KUL_FN_SIG_ALL_RET T* end() const { return ptr + s; }
   MKN_KUL_FN_SIG_ALL_RET SIZE const& size() const { return s; }
 
   // the span pointed elsewhere, or its size changed (e.g. values appended past it)
