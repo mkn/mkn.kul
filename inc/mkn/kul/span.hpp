@@ -79,6 +79,12 @@ class Span {
   MKN_KUL_FN_SIG_ALL_RET auto end() const { return ptr + s; }
   MKN_KUL_FN_SIG_ALL_RET SIZE const& size() const { return s; }
 
+  // the span pointed elsewhere, or its size changed (e.g. values appended past it)
+  MKN_KUL_FN_SIG_ALL void set_data(T* const ptr_) { ptr = ptr_; }
+  MKN_KUL_FN_SIG_ALL void set_size(SIZE const s_) { s = s_; }
+  // the size's address, for atomic updates (e.g. a device kernel appending)
+  MKN_KUL_FN_SIG_ALL_RET SIZE* size_address() { return &s; }
+
   template <typename C, std::enable_if_t<is_span_like_v<C>, bool> = 0>
   void reset(C& c) {
     ptr = c.data();
