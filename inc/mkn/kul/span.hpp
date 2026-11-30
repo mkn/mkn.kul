@@ -71,7 +71,6 @@ class Span {
   // a view: its constness is its own, not its elements' (as std::span), Span<T const> for read only
   MKN_KUL_FN_SIG_ALL_RET T& operator[](SIZE i) const { return ptr[i]; }
   MKN_KUL_FN_SIG_ALL_RET T* data() const { return ptr; }
-  MKN_KUL_FN_SIG_ALL_RET T const* cdata() const { return ptr; }
   MKN_KUL_FN_SIG_ALL_RET T* begin() const { return ptr; }
   MKN_KUL_FN_SIG_ALL_RET T* end() const { return ptr + s; }
   MKN_KUL_FN_SIG_ALL_RET SIZE const& size() const { return s; }
