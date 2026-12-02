@@ -4,6 +4,7 @@
 
 #include "mkn/kul/span.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -159,4 +160,99 @@ TEST(Span, setters) {
   EXPECT_EQ(span.data(), a.data() + 1);
   EXPECT_EQ(span.size(), 2u);
   EXPECT_EQ(span[1], 3.);
+}
+
+namespace {
+// 2 fields, of 2 then 1 patches, of tiles {2, 3}, {1} then {4}: leaves 2 3 1 4
+auto layout_3(size_t const align = 1) {
+  using Layout = mkn::kul::NestedSpanLayout<3>;
+  return std::make_shared<Layout const>(
+      std::array<std::vector<size_t>, 2>{std::vector<size_t>{2, 1}, std::vector<size_t>{2, 1, 1}},
+      std::vector<size_t>{2, 3, 1, 4}, align);
+}
+}  // namespace
+
+TEST(NestedSpanLayout, nodesSpanTheirLeaves) {
+  auto const layout = layout_3();
+  EXPECT_EQ(layout->size(), 10u);
+  EXPECT_EQ(layout->nodes(0), 2u);
+  EXPECT_EQ(layout->nodes(1), 3u);
+  EXPECT_EQ(layout->nodes(2), 4u);
+  EXPECT_EQ(layout->children(0, 1), (std::pair<size_t, size_t>{2, 3}));
+  EXPECT_EQ(layout->children(1, 0), (std::pair<size_t, size_t>{0, 2}));
+  EXPECT_EQ(layout->offset(0, 0), 0u);  // field 0: leaves 0 1 2
+  EXPECT_EQ(layout->size(0, 0), 6u);
+  EXPECT_EQ(layout->offset(0, 1), 6u);  // field 1: leaf 3
+  EXPECT_EQ(layout->size(0, 1), 4u);
+  EXPECT_EQ(layout->offset(1, 1), 5u);  // field 0's second patch: leaf 2
+  EXPECT_EQ(layout->size(1, 1), 1u);
+}
+
+TEST(NestedSpanLayout, alignedLeavesLeaveGapsInTheirNodes) {
+  auto const layout = layout_3(4);
+  EXPECT_EQ(layout->offset(2, 1), 4u);
+  EXPECT_EQ(layout->offset(2, 2), 8u);
+  EXPECT_EQ(layout->offset(2, 3), 12u);
+  EXPECT_EQ(layout->size(1, 0), 7u);  // leaves 0 and 1: 2, a gap of 2, 3
+  EXPECT_EQ(layout->size(), 16u);     // the last leaf's end, no trailing gap
+}
+
+TEST(NestedSpanLayout, emptyNodes) {
+  using Layout = mkn::kul::NestedSpanLayout<2>;
+  Layout const layout{{std::vector<size_t>{1, 0, 2}}, std::vector<size_t>{3, 1, 2}};
+  EXPECT_EQ(layout.size(1, 0), 0u + 3u);
+  EXPECT_EQ(layout.size(0, 1), 0u);
+  EXPECT_EQ(layout.offset(0, 1), 3u);  // where its leaves would be
+  EXPECT_EQ(layout.offset(0, 2), 3u);
+  EXPECT_EQ(layout.size(0, 2), 3u);
+}
+
+TEST(NestedSpanLayout, refusesAFanoutNotCoveringTheLevelBelow) {
+  using Layout = mkn::kul::NestedSpanLayout<2>;
+  EXPECT_THROW((Layout{{std::vector<size_t>{1, 1}}, std::vector<size_t>{1, 2, 3}}),
+               std::invalid_argument);
+  EXPECT_THROW((Layout{{std::vector<size_t>{3}}, std::vector<size_t>{1, 2, 3}, 0}),
+               std::invalid_argument);
+}
+
+TEST(NestedSpanSet, spansDownAPath) {
+  std::vector<double> block(10);
+  mkn::kul::NestedSpanSet<double, 3> const set{block.data(), layout_3()};
+  EXPECT_EQ(set.at(1).data(), block.data() + 6);
+  EXPECT_EQ(set.at(0, 1).data(), block.data() + 5);  // field 0, its second patch
+  EXPECT_EQ(set.at(0, 0, 1).data(), block.data() + 2);
+  EXPECT_EQ(set.at(0, 0, 1).size(), 3u);
+  EXPECT_EQ(set.at(1, 0, 0).data(), block.data() + 6);
+  EXPECT_EQ(set.span(2, 3).data(), set.at(1, 0, 0).data());
+
+  std::vector<double> other(10);  // the same layout over another block
+  EXPECT_EQ(set.over(other.data()).at(0, 1).data(), other.data() + 5);
+}
+
+TEST(owned_nested_span_set, ownsOrViews) {
+  auto const set = mkn::kul::owned_nested_span_set<double>(std::vector<double>(12), layout_3());
+  EXPECT_EQ(set->size(), 10u);  // the owner's two spare values past the layout
+  for (auto& d : set->at(0)) d = 1;
+  EXPECT_EQ(set->at(0, 1)[0], 1);
+
+  std::vector<double> elsewhere(10);
+  auto const view =
+      mkn::kul::owned_nested_span_set<double>(mkn::kul::Span<double>{elsewhere}, layout_3());
+  EXPECT_EQ(view->data(), elsewhere.data());
+
+  EXPECT_THROW(mkn::kul::owned_nested_span_set<double>(std::vector<double>(9), layout_3()),
+               std::out_of_range);
+}
+
+TEST(NestedSpanLayout, refusesOffsetsPastSize) {
+  using Layout = mkn::kul::NestedSpanLayout<1, std::uint8_t>;
+  EXPECT_THROW((Layout{{}, std::vector<std::uint8_t>{200, 100}}), std::overflow_error);
+  EXPECT_THROW((Layout{{}, std::vector<std::uint8_t>{250, 1}, 8}), std::overflow_error);  // pad
+  EXPECT_EQ((Layout{{}, std::vector<std::uint8_t>{200, 55}}.size()), 255u);               // fits
+}
+
+TEST(NestedSpanLayout, refusesAFanoutCountPastTheLevelBelow) {
+  using Layout = mkn::kul::NestedSpanLayout<2>;
+  EXPECT_THROW((Layout{{std::vector<size_t>{SIZE_MAX, 2}}, std::vector<size_t>{1}}),
+               std::invalid_argument);
 }
