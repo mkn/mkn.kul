@@ -256,3 +256,14 @@ TEST(NestedSpanLayout, refusesAFanoutCountPastTheLevelBelow) {
   EXPECT_THROW((Layout{{std::vector<size_t>{SIZE_MAX, 2}}, std::vector<size_t>{1}}),
                std::invalid_argument);
 }
+
+TEST(Span, overlap) {
+  std::vector<double> v(10), w(4);
+  mkn::kul::Span<double> const a{v.data(), 4}, b{v.data() + 3, 4}, c{v.data() + 4, 6};
+  EXPECT_TRUE(mkn::kul::overlap(a, b));  // one value shared
+  EXPECT_TRUE(mkn::kul::overlap(b, a));
+  EXPECT_FALSE(mkn::kul::overlap(a, c));                          // adjacent: none
+  EXPECT_FALSE(mkn::kul::overlap(a, mkn::kul::Span<double>{w}));  // another allocation
+  EXPECT_FALSE(mkn::kul::overlap(a, mkn::kul::Span<double>{v.data() + 1, 0}));       // empty
+  EXPECT_TRUE(mkn::kul::overlap(a, mkn::kul::Span<double const>{v.data() + 2, 1}));  // const
+}
