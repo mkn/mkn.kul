@@ -44,6 +44,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <vector>
 #include <memory>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <type_traits>
@@ -190,12 +191,25 @@ class NestedSpanLayout {
                    std::vector<SIZE> const& leaves, SIZE const align = 1)
       : m_leaf_offsets(leaves.size()), m_leaf_sizes{leaves} {
     if (align == 0) throw std::invalid_argument("NestedSpanLayout: align 0");
-    SIZE at = 0;
+    // in std::size_t, each offset and the last leaf's end within SIZE: no layout wraps
+    auto const max = static_cast<std::size_t>(std::numeric_limits<SIZE>::max());
+    auto const overflow = [] {
+      throw std::overflow_error("NestedSpanLayout: offsets past SIZE's values");
+    };
+    std::size_t const a = static_cast<std::size_t>(align);
+    std::size_t at = 0, end = 0;
     for (std::size_t i = 0; i < leaves.size(); i++) {
-      m_leaf_offsets[i] = at;
-      at += (leaves[i] + align - 1) / align * align;
+      if (i > 0) {
+        auto const pad = (a - end % a) % a;
+        if (pad > max - end) overflow();
+        at = end + pad;
+      }
+      auto const n = static_cast<std::size_t>(leaves[i]);
+      if (n > max - at) overflow();
+      m_leaf_offsets[i] = static_cast<SIZE>(at);
+      end = at + n;
     }
-    m_size = leaves.empty() ? 0 : m_leaf_offsets.back() + leaves.back();
+    m_size = static_cast<SIZE>(end);
 
     // bottom up: a node's children's range, then its leaves' range
     std::vector<std::size_t> below(leaves.size() + 1);  // the level below's leaf ranges
@@ -204,8 +218,14 @@ class NestedSpanLayout {
     for (std::size_t l = depth - 1; l-- > 0;) {
       auto const& counts = fanout[l];
       std::vector<std::size_t> first(counts.size() + 1, 0), leaf_first(counts.size() + 1, 0);
-      for (std::size_t i = 0; i < counts.size(); i++) first[i + 1] = first[i] + counts[i];
-      if (first.back() + 1 != below.size())
+      auto const n_below = below.size() - 1;
+      for (std::size_t i = 0; i < counts.size(); i++) {
+        if (static_cast<std::size_t>(counts[i]) > n_below - first[i])  // no sum past them
+          throw std::invalid_argument("NestedSpanLayout: fanout of level " + std::to_string(l) +
+                                      " past the level below");
+        first[i + 1] = first[i] + static_cast<std::size_t>(counts[i]);
+      }
+      if (first.back() != n_below)
         throw std::invalid_argument("NestedSpanLayout: fanout of level " + std::to_string(l) +
                                     " does not cover the level below");
       for (std::size_t i = 0; i <= counts.size(); i++) leaf_first[i] = below[first[i]];

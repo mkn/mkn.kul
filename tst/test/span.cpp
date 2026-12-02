@@ -4,6 +4,7 @@
 
 #include "mkn/kul/span.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -241,4 +242,17 @@ TEST(owned_nested_span_set, ownsOrViews) {
 
   EXPECT_THROW(mkn::kul::owned_nested_span_set<double>(std::vector<double>(9), layout_3()),
                std::out_of_range);
+}
+
+TEST(NestedSpanLayout, refusesOffsetsPastSize) {
+  using Layout = mkn::kul::NestedSpanLayout<1, std::uint8_t>;
+  EXPECT_THROW((Layout{{}, std::vector<std::uint8_t>{200, 100}}), std::overflow_error);
+  EXPECT_THROW((Layout{{}, std::vector<std::uint8_t>{250, 1}, 8}), std::overflow_error);  // pad
+  EXPECT_EQ((Layout{{}, std::vector<std::uint8_t>{200, 55}}.size()), 255u);               // fits
+}
+
+TEST(NestedSpanLayout, refusesAFanoutCountPastTheLevelBelow) {
+  using Layout = mkn::kul::NestedSpanLayout<2>;
+  EXPECT_THROW((Layout{{std::vector<size_t>{SIZE_MAX, 2}}, std::vector<size_t>{1}}),
+               std::invalid_argument);
 }
