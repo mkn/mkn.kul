@@ -192,7 +192,7 @@ class NestedSpanLayout {
       : m_leaf_offsets(leaves.size()), m_leaf_sizes{leaves} {
     if (align == 0) throw std::invalid_argument("NestedSpanLayout: align 0");
     // in std::size_t, each offset and the last leaf's end within SIZE: no layout wraps
-    auto const max = static_cast<std::size_t>(std::numeric_limits<SIZE>::max());
+    auto const limit = static_cast<std::size_t>((std::numeric_limits<SIZE>::max)());
     auto const overflow = [] {
       throw std::overflow_error("NestedSpanLayout: offsets past SIZE's values");
     };
@@ -201,11 +201,11 @@ class NestedSpanLayout {
     for (std::size_t i = 0; i < leaves.size(); i++) {
       if (i > 0) {
         auto const pad = (a - end % a) % a;
-        if (pad > max - end) overflow();
+        if (pad > limit - end) overflow();
         at = end + pad;
       }
       auto const n = static_cast<std::size_t>(leaves[i]);
-      if (n > max - at) overflow();
+      if (n > limit - at) overflow();
       m_leaf_offsets[i] = static_cast<SIZE>(at);
       end = at + n;
     }
