@@ -44,6 +44,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <vector>
 #include <memory>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -101,6 +102,18 @@ class Span {
   T* ptr = nullptr;
   SIZE s = 0;
 };
+
+// whether a and b share any byte of memory (an empty span shares none): spans anywhere, compared as
+//  addresses, element types free to differ (T and T const)
+template <typename T0, typename S0, typename T1, typename S1>
+bool overlap(Span<T0, S0> const& a, Span<T1, S1> const& b) {
+  if (a.size() == 0 || b.size() == 0) return false;
+  auto const a0 = reinterpret_cast<std::uintptr_t>(a.data());
+  auto const b0 = reinterpret_cast<std::uintptr_t>(b.data());
+  auto const a1 = a0 + static_cast<std::uintptr_t>(a.size()) * sizeof(T0);
+  auto const b1 = b0 + static_cast<std::uintptr_t>(b.size()) * sizeof(T1);
+  return a0 < b1 && b0 < a1;
+}
 
 // a Span of c's elements as c.data() gives them (const kept)
 template <typename Container, typename SIZE = size_t>
