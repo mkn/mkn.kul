@@ -118,7 +118,7 @@ bool overlap(Span<T0, S0> const& a, Span<T1, S1> const& b) {
 // span's values read only: a Span<T const> over them
 template <typename T, typename SIZE>
   requires(!std::is_const_v<T>)
-MKN_KUL_FN_SIG_ALL_RET Span<T const, SIZE> as_const(Span<T, SIZE> const span) {
+MKN_KUL_FN_SIG_ALL_RET Span<T const, SIZE> as_const(Span<T, SIZE> const& span) {
   return {span.data(), span.size()};
 }
 
