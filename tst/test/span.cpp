@@ -257,6 +257,20 @@ TEST(NestedSpanLayout, refusesAFanoutCountPastTheLevelBelow) {
                std::invalid_argument);
 }
 
+template <typename S>
+concept has_as_const = requires(S s) { mkn::kul::as_const(s); };
+
+TEST(Span, as_const) {
+  std::vector<double> v(4);
+  mkn::kul::Span<double> const s{v};
+  auto const c = mkn::kul::as_const(s);
+  static_assert(std::is_same_v<decltype(c), mkn::kul::Span<double const> const>);
+  EXPECT_EQ(c.data(), v.data());
+  EXPECT_EQ(c.size(), 4u);
+  static_assert(has_as_const<mkn::kul::Span<double>>);
+  static_assert(!has_as_const<mkn::kul::Span<double const>>);  // read only already
+}
+
 TEST(Span, overlap) {
   std::vector<double> v(10), w(4);
   mkn::kul::Span<double> const a{v.data(), 4}, b{v.data() + 3, 4}, c{v.data() + 4, 6};
