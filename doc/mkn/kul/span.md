@@ -37,7 +37,6 @@ public:
 
   auto  data();
   auto  data()  const;
-  T const* cdata() const;
   auto  begin();
   auto  begin() const;
   auto  end();
