@@ -86,12 +86,12 @@ class SharedLibrary {
     return mkn::kul::File(_p.string());
   }
 
-  // null when the library has no such symbol (SharedFunction throws)
+  // the symbol, null when missing (SharedFunction: an exception). An earlier error is cleared
+  //  first, so dlerror() after it is this lookup's: glibc resets it on each call, POSIX does not
   template <class F>
   F* function(std::string const& name) const {
-    auto* const f = reinterpret_cast<F*>(dlsym(_handle, name.c_str()));
     dlerror();
-    return f;
+    return reinterpret_cast<F*>(dlsym(_handle, name.c_str()));
   }
 };
 
@@ -103,7 +103,7 @@ class SharedFunction {
 
  public:
   SharedFunction(SharedLibrary& lib, std::string const& f) KTHROW(Exception) : _lib(lib) {
-    _funcP = (F*)dlsym(_lib._handle, f.c_str());
+    _funcP = _lib.template function<F>(f);
     char const* dlsym_error = dlerror();
     if (dlsym_error) KEXCEPT(Exception, "Cannot load symbol create ", dlsym_error);
   }

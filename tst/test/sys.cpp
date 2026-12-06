@@ -16,13 +16,16 @@ TEST(SharedLibrary, InvalidLibraryThrowsSysException) {
   f.rm();
 }
 
-#if defined(__linux__)
+#if defined(__GLIBC__)  // libm.so.6: glibc's soname (musl's libc holds libm)
 // a bare name goes to the loader's search: libm's soname, not a file in the working directory
 TEST(SharedLibrary, SonameLoadsThroughTheLoader) {
-  mkn::kul::sys::SharedLibrary const lib{"libm.so.6"};
-  auto* const cos = lib.function<double(double)>("cos");
+  mkn::kul::sys::SharedLibrary lib{"libm.so.6"};
+  auto* const cos = mkn::kul::sys::SharedFunction<double(double)>{lib, "cos"}.pointer();
   ASSERT_NE(cos, nullptr);
   EXPECT_EQ(cos(0.), 1.);
+  EXPECT_EQ(lib.function<double(double)>("cos"), cos);
   EXPECT_EQ(lib.function<void()>("no_such_symbol_kul_sys_test"), nullptr);
+  EXPECT_THROW((mkn::kul::sys::SharedFunction<void()>{lib, "no_such_symbol_kul_sys_test"}),
+               mkn::kul::sys::Exception);
 }
 #endif

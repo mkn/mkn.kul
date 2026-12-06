@@ -86,7 +86,7 @@ class SharedLibrary {
     return mkn::kul::File(_p.string());
   }
 
-  // null when the library has no such symbol (SharedFunction throws)
+  // the symbol, null when missing (SharedFunction: an exception)
   template <class F>
   F* function(std::string const& name) const {
     return reinterpret_cast<F*>(GetProcAddress(_handle, name.c_str()));
@@ -101,8 +101,7 @@ class SharedFunction {
 
  public:
   SharedFunction(SharedLibrary& lib, std::string const& f) KTHROW(Exception) : _lib(lib) {
-    LPSTR func = _strdup(f.c_str());
-    _funcP = (F*)GetProcAddress(_lib._handle, func);
+    _funcP = _lib.template function<F>(f);
     if (!_funcP) KEXCEPT(Exception, "Cannot load symbol create ", GetLastError());
   }
 
