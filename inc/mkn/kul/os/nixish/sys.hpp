@@ -62,11 +62,15 @@ class SharedLibrary {
   std::filesystem::path const _p;
 
  public:
+  // a bare file name not in the working directory (libnccl.so.2): found as dlopen finds it
+  //  (LD_LIBRARY_PATH, the loader's cache)
   SharedLibrary(std::filesystem::path const& p) KTHROW(Exception) : _p(p) {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(_p, ec))
+    bool const file = std::filesystem::is_regular_file(_p, ec);
+    if (!file and _p.has_parent_path())
       KEXCEPT(Exception, "Library attempted to be loaded does not exist: ", _p.string());
-    _handle = dlopen(std::filesystem::canonical(_p, ec).string().c_str(), MKN_KUL_SYS_DLOPEN);
+    auto const name = file ? std::filesystem::canonical(_p, ec).string() : _p.string();
+    _handle = dlopen(name.c_str(), MKN_KUL_SYS_DLOPEN);
     if (!_handle) KEXCEPT(Exception, "Cannot load library: ", _p.string(), " - Error: ", dlerror());
     _loaded = 1;
   }
@@ -80,6 +84,14 @@ class SharedLibrary {
   std::filesystem::path const& path() const { return _p; }
   MKN_KUL_DEPRECATED("use std::filesystem::path") mkn::kul::File file() const {
     return mkn::kul::File(_p.string());
+  }
+
+  // null when the library has no such symbol (SharedFunction throws)
+  template <class F>
+  F* function(std::string const& name) const {
+    auto* const f = reinterpret_cast<F*>(dlsym(_handle, name.c_str()));
+    dlerror();
+    return f;
   }
 };
 
