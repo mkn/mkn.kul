@@ -40,13 +40,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/os/nixish/threads/def.hpp"
 
 #include <signal.h>
-// backtrace(): glibc, macOS, the BSDs; not musl (which defines no macro of its own)
-#if defined(__GLIBC__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || \
-    defined(__OpenBSD__)
-#include <execinfo.h>
+// backtrace(): glibc, macOS and the BSDs have <execinfo.h>, musl does not; 0 / 1 overrides
+#ifndef MKN_KUL_BACKTRACE
+#if __has_include(<execinfo.h>)
 #define MKN_KUL_BACKTRACE 1
 #else
 #define MKN_KUL_BACKTRACE 0
+#endif
+#endif /* MKN_KUL_BACKTRACE */
+#if MKN_KUL_BACKTRACE
+#include <execinfo.h>
 #endif
 #include <cstdio>
 #include <cstdlib>
