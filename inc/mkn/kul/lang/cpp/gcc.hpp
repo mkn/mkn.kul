@@ -32,6 +32,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define MKN_KUL_LANG_CPP_GCC_HPP
 
 #include "mkn/kul/lang/compiler.hpp"
+#include "mkn/kul/lang/dependencies.hpp"
 #include "mkn/kul/string.hpp"
 #include "mkn/kul/defs.hpp"
 #include "mkn/kul/env.hpp"
@@ -43,6 +44,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <system_error>
 #include <unordered_set>
 #include <initializer_list>
@@ -50,6 +52,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <cstddef>
 
 namespace mkn::kul::lang::cpp {
 
@@ -98,7 +101,7 @@ class CCompiler : public Compiler {
     for (auto const& f : mkn::kul::fsys::files(dir)) {
       auto const name = f.filename().string();
       if (name.size() > ext.size() && name.ends_with(ext))
-        objs.emplace_back(mkn::kul::fsys::escm(f));
+        objs.emplace_back(mkn::kul::fsys::mini(f));
     }
     std::sort(objs.begin(), objs.end());
     return objs;
@@ -114,6 +117,10 @@ class CCompiler : public Compiler {
   }
   static std::string LD(std::string deFault) {
     return mkn::kul::env::EXISTS("LD") ? mkn::kul::env::GET("LD") : deFault;
+  }
+  // var (CC / CXX / LD) as arguments when set (commandArgs: it may carry flags), else deFault
+  static std::vector<std::string> envCommand(char const* var, std::vector<std::string> deFault) {
+    return mkn::kul::env::EXISTS(var) ? commandArgs(mkn::kul::env::GET(var)) : std::move(deFault);
   }
 
  protected:
@@ -230,8 +237,7 @@ class GccCompiler : public CCompiler {
   static std::string linkArg(std::string const& lib) {
     if (!isLibPath(lib)) return "-l" + lib;
     std::error_code ec;  // its directory is not made yet on dry runs
-    return std::filesystem::is_directory(outDir(lib), ec) ? mkn::kul::fsys::escm(lib)
-                                                          : mkn::kul::fsys::esc(lib);
+    return std::filesystem::is_directory(outDir(lib), ec) ? mkn::kul::fsys::mini(lib) : lib;
   }
 
   ProcessCapture compileSource(CompileDAO& dao) const KTHROW(mkn::kul::Exception) override;
@@ -246,18 +252,33 @@ class GccCompiler : public CCompiler {
     if (in.rfind(".") == std::string::npos) KEXCEPT(Exception, "Unknown header type");
 
     std::string h = in.substr(in.rfind(".") + 1);
-    std::string cmd = executableFor(h) + (isCSource(h) ? " -x c-header " : " -x c++-header ");
-    cmd += in + " ";
-    for (std::string const& s : args) cmd += s + " ";
-    for (std::string const& s : incs) cmd += "-I" + s + " ";
-
-    cmd += " -o " + out;
-    if (!dryRun && mkn::kul::os::exec(cmd) != 0) KEXCEPT(Exception, "Failed to pre-compile header");
+    mkn::kul::Process p(commandArgs(executableFor(h)));  // CC / CXX may carry flags
+    p.arg("-x").arg(isCSource(h) ? "c-header" : "c++-header").arg(in);
+    for (std::string const& s : args) p.arg(s);
+    for (std::string const& s : incs) p.arg("-I" + s);
+    p.arg("-o").arg(out);
+    if (dryRun) return;
+    try {
+      p.start();
+    } catch (mkn::kul::Exception const&) {
+      KEXCEPT(Exception, "Failed to pre-compile header");
+    }
   }
 
-  std::string includeArg(std::string const& inc) const override {
+  // a directory is -I, anything else a file to -include
+  std::vector<std::string> includeArgs(std::string const& inc) const override {
     std::error_code ec;
-    return std::filesystem::is_directory(inc, ec) ? ("-I" + inc) : ("-include " + inc);
+    if (std::filesystem::is_directory(inc, ec)) return {"-I" + inc};
+    return {"-include", inc};
+  }
+
+  // make format, non system headers (nvcc's toolkit headers among them)
+  std::vector<std::string> dependencyArgs(std::string const& file) const override {
+    return {"-MMD", "-MF", file};
+  }
+  std::optional<std::vector<std::string>> dependencies(std::string const& file) const override {
+    if (auto const text = lang::dependencies::read(file)) return lang::dependencies::make(*text);
+    return std::nullopt;
   }
 
   CCompiler_Type type() const override { return CCompiler_Type::GCC; }
@@ -292,10 +313,9 @@ class GccCompiler : public CCompiler {
       auto rel =
           fs::path(rpath).lexically_relative(fs::path(mkn::kul::fsys::real(outDir(out)))).string();
       if (rel == ".") rel.clear();
-      p << linkerOption("-rpath," + mkn::kul::fsys::esc(rpath))
-        << linkerOption("-rpath,@loader_path/" + rel);
+      p << linkerOption("-rpath," + rpath) << linkerOption("-rpath,@loader_path/" + rel);
 #else
-      p << linkerOption("-rpath=" + mkn::kul::fsys::esc(rpath));
+      p << linkerOption("-rpath=" + rpath);
 #endif
     }
   }
@@ -314,6 +334,23 @@ class ClangCompiler : public GccCompiler {
     m_optimise_l_bin[9] = m_optimise_l_lib[9] = {{"lto", CLANG_LTO}};
   }
   CCompiler_Type type() const override { return CCompiler_Type::CLANG; }
+
+  bool namedModules() const override { return true; }
+  std::string moduleFile(std::string const& logical) const override {
+    std::string f = logical;  // clang's name for a partition's prebuilt module
+    std::replace(f.begin(), f.end(), ':', '-');
+    return f + ".pcm";
+  }
+  std::vector<std::string> moduleOutputArgs(std::string const& bmi) const override {
+    return {"-fmodule-output=" + bmi};
+  }
+  std::vector<std::string> prebuiltModulesArgs(std::string const& dir) const override {
+    return {"-fprebuilt-module-path=" + dir};
+  }
+  ProcessCapture scanModules(std::string const& compiler, std::string const& db,
+                             std::size_t threads) const KTHROW(mkn::kul::Exception) override;
+  // the scanner scanModules runs for a build's compiler string
+  static std::string scanDeps(std::string const& compiler);
 
   // On Windows, clang targets the MSVC ABI: its driver resolves "-lfoo" by
   // searching for "foo.lib" (COFF/MSVC convention), not "libfoo.a" (GNU

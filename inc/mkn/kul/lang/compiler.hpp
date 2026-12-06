@@ -31,22 +31,34 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef MKN_KUL_LANG_COMPILER_HPP
 #define MKN_KUL_LANG_COMPILER_HPP
 
+#include "mkn/kul/cli.hpp"
 #include "mkn/kul/except.hpp"
 #include "mkn/kul/lang/def.hpp"  // IWYU pragma: export
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/proc.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
+#include <optional>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <vector>
 #include <exception>
 #include <utility>
 
 namespace mkn::kul::lang {
+
+// a compiler / linker string (settings, CC / CXX / LD) as arguments: split as a shell does, but a
+//  string that is an existing file whole is that file (C:\llvm\clang++.exe, /opt/my tools/cc)
+inline std::vector<std::string> commandArgs(std::string const& s) {
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(s, ec)) return {s};
+  return mkn::kul::cli::asArgs(s);
+}
 
 class ProcessCapture : public mkn::kul::ProcessCapture {
  public:
@@ -155,11 +167,38 @@ class Compiler {
 
   virtual ProcessCapture compileSource(CompileDAO& dao) const KTHROW(mkn::kul::Exception) = 0;
 
-  virtual std::string includeArg(std::string const& inc) const = 0;
+  // the arguments taking inc (a directory, or a file to include), each one argument as it is
+  virtual std::vector<std::string> includeArgs(std::string const& inc) const = 0;
 
   virtual ProcessCapture buildExecutable(LinkDAO& dao) const KTHROW(mkn::kul::Exception) = 0;
 
   virtual ProcessCapture buildLibrary(LinkDAO& dao) const KTHROW(mkn::kul::Exception) = 0;
+
+  // a dependency file: the arguments making a compile write to file the files it read (none: a
+  //  compiler without them), and those files read back from it, none if it cannot be read
+  virtual std::vector<std::string> dependencyArgs(std::string const& /*file*/) const { return {}; }
+  virtual std::optional<std::vector<std::string>> dependencies(std::string const& /*file*/) const {
+    return std::nullopt;
+  }
+
+  // C++20 named modules: a compiler without them (the default) gives no arguments and no scan;
+  //  a build provides each module from one unit, compiled with moduleOutputArgs, before the units
+  //  importing it, which find it through prebuiltModulesArgs
+  virtual bool namedModules() const { return false; }
+  // the built module interface's file name of a module (e.g. "a:b", a partition)
+  virtual std::string moduleFile(std::string const& logical) const { return logical; }
+  // a unit providing a module: its built module interface written to bmi too
+  virtual std::vector<std::string> moduleOutputArgs(std::string const& /*bmi*/) const { return {}; }
+  // the built module interfaces in dir, for units importing them
+  virtual std::vector<std::string> prebuiltModulesArgs(std::string const& /*dir*/) const {
+    return {};
+  }
+  // P1689 JSON (outs()) of what each unit of the compilation database db provides and requires;
+  //  compiler: the build's compiler string, for the scanner of the same toolchain
+  virtual ProcessCapture scanModules(std::string const& /*compiler*/, std::string const& /*db*/,
+                                     std::size_t /*threads*/) const KTHROW(mkn::kul::Exception) {
+    KEXCEPTION("compiler without C++20 named modules");
+  }
 
   virtual void preCompileHeader(std::vector<std::string> const& incs,
                                 std::vector<std::string> const& args, std::string const& in,

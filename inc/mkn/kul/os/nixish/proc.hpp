@@ -88,6 +88,17 @@ class Process : public mkn::kul::AProcess {
   Process(std::string const& cmd, bool const& _wfe = true) : mkn::kul::AProcess(cmd, _wfe) {}
   Process(std::string const& cmd, std::filesystem::path const& path, bool const& _wfe = true)
       : mkn::kul::AProcess(cmd, path.string(), _wfe) {}
+  template <ProcessArgv R>
+  Process(R const& argv, bool const& _wfe = true) : mkn::kul::AProcess(argv, "", _wfe) {}
+  template <ProcessArgv R>
+  Process(R const& argv, std::filesystem::path const& path, bool const& _wfe = true)
+      : mkn::kul::AProcess(argv, path.string(), _wfe) {}
+  // a directory as a literal: const char* -> bool (a standard conversion) would beat -> path
+  Process(std::string const& cmd, char const* path, bool const& _wfe = true)
+      : mkn::kul::AProcess(cmd, path, _wfe) {}
+  template <ProcessArgv R>
+  Process(R const& argv, char const* path, bool const& _wfe = true)
+      : mkn::kul::AProcess(argv, path, _wfe) {}
   template <std::same_as<mkn::kul::Dir> D>
   MKN_KUL_DEPRECATED("use std::filesystem::path")
   Process(std::string const& cmd, D const& d, bool const& _wfe = true)
@@ -156,6 +167,12 @@ class Process : public mkn::kul::AProcess {
 };
 
 int Process::child() {
+  if (isListed()) {  // as given: no $( ) expansion, no splitting
+    std::vector<char*> argV;
+    for (auto const& a : args()) argV.push_back(const_cast<char*>(a.c_str()));
+    argV.push_back(NULL);
+    return execvp(argV[0], &argV[0]);
+  }
   std::string _s(toString());
   expand(_s);
   std::vector<std::string> cli{mkn::kul::cli::asArgs(_s)};
@@ -231,8 +248,8 @@ void Process::run() KTHROW(mkn::kul::proc::Exception) {
       popPip[0] = -1;
       bool alive = true;
 
-      char cOut[proc::BUFFER_SIZE] = {'\0'};
-      char cErr[proc::BUFFER_SIZE] = {'\0'};
+      // on the heap: run()'s frame is the forked child's too, on a thread's stack (musl: 128 KiB)
+      std::vector<char> out_buf(proc::BUFFER_SIZE), err_buf(proc::BUFFER_SIZE);
       // reads fd until it is empty, every chunk with its length, a NUL byte does not end it
       auto const drain = [&](int const fd, char* const buf, auto const& emit) {
         ssize_t ret = 0;
@@ -255,10 +272,10 @@ void Process::run() KTHROW(mkn::kul::proc::Exception) {
 #endif
         alive = ::kill(pid(), 0) == 0;
         if (FD_ISSET(popPip[1], &childOutFds)) {
-          drain(popPip[1], cOut, [&](std::string const& _s) { out(_s); });
+          drain(popPip[1], out_buf.data(), [&](std::string const& _s) { out(_s); });
         }
         if (FD_ISSET(popPip[2], &childOutFds)) {
-          drain(popPip[2], cErr, [&](std::string const& _s) { err(_s); });
+          drain(popPip[2], err_buf.data(), [&](std::string const& _s) { err(_s); });
         }
         recall([&] { return waitpid(pid(), &cStat, WNOHANG); });
       } while (alive);
@@ -293,8 +310,9 @@ void Process::run() KTHROW(mkn::kul::proc::Exception) {
                          // it'll die soon, like you.
     for (auto const& ev : vars()) env::SET(ev.first.c_str(), ev.second.c_str());
 
+    if (!this->directory().empty() and !mkn::kul::env::CWD(this->directory()))
+      childFail("chdir failed");
     try {
-      if (!this->directory().empty()) mkn::kul::env::CWD(this->directory());
       this->child();
     } catch (...) {
     }

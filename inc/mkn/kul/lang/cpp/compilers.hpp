@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/lang/cpp/nvcc.hpp"
 #include "mkn/kul/cli.hpp"
 #include "mkn/kul/defs.hpp"
+#include "mkn/kul/env.hpp"
 #include "mkn/kul/except.hpp"
 #include "mkn/kul/lang/compiler.hpp"
 #include "mkn/kul/map.hpp"
@@ -44,6 +45,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/proc.hpp"
 #include "mkn/kul/string.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cctype>
 #include <filesystem>
@@ -53,6 +55,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <initializer_list>
 
 namespace mkn::kul::lang::cpp {
 
@@ -146,7 +149,7 @@ class Compilers {
 
   static CompilerIdentityDAO split(std::string const& raw) {
     CompilerIdentityDAO id;
-    auto const toks = mkn::kul::cli::asArgs(raw);
+    auto const toks = commandArgs(raw);
     if (toks.empty()) return id;
 
     size_t binaryIdx = 0;
@@ -207,6 +210,16 @@ class Compilers {
 
 // Out-of-line: resolves the linker/compiler binary via Compilers::INSTANCE(),
 // which needs GccCompiler complete, so these can't be defined in gcc.hpp.
+// a command's start as its argv: launchers (ccache ...), the binary (or CC / CXX / LD, with any
+//  flags they carry) and the compiler string's trailing words
+inline std::vector<std::string> commandStart(CompilerIdentityDAO const& id,
+                                             std::vector<std::string> const& bin) {
+  std::vector<std::string> argv = id.prefix;
+  argv.insert(argv.end(), bin.begin(), bin.end());
+  argv.insert(argv.end(), id.trailing.begin(), id.trailing.end());
+  return argv;
+}
+
 inline ProcessCapture GccCompiler::compileSource(CompileDAO& dao) const
     KTHROW(mkn::kul::Exception) {
   auto const env = dao.ctx.state().compileEnv;
@@ -219,13 +232,10 @@ inline ProcessCapture GccCompiler::compileSource(CompileDAO& dao) const
   ProcessCapture pc;
   try {
     auto const id = Compilers::INSTANCE().identify(compiler);
-    std::string const bin =
-        mkn::kul::String::NO_CASE_CMP(fileType, "c") ? CC(id.binary) : CXX(id.binary);
+    auto const bin =
+        envCommand(mkn::kul::String::NO_CASE_CMP(fileType, "c") ? "CC" : "CXX", {id.binary});
 
-    mkn::kul::Process p(id.prefix.empty() ? bin : id.prefix[0]);
-    for (size_t i = 1; i < id.prefix.size(); i++) p.arg(id.prefix[i]);
-    if (!id.prefix.empty()) p.arg(bin);
-    for (std::string const& t : id.trailing) p.arg(t);
+    mkn::kul::Process p(commandStart(id, bin));
     if (env.compilationInfo.visibility_hidden) p.arg(hiddenVisibility());  // args may override
     for (std::string const& s : args) p.arg(s);
     p.arg("-o").arg(out).arg("-c").arg(in);
@@ -236,6 +246,40 @@ inline ProcessCapture GccCompiler::compileSource(CompileDAO& dao) const
     pc.exception(std::current_exception());
   }
   pc.file(out);
+  return pc;
+}
+
+// clang-scan-deps beside the compiler, its version suffix kept (clang++-22: clang-scan-deps-22,
+//  x86_64-linux-gnu-clang++-22 too: scanners have no target prefix); CXX as for compiles, its
+//  flags not part of the name; MKN_CLANG_SCAN_DEPS overrides
+inline std::string ClangCompiler::scanDeps(std::string const& compiler) {
+  if (auto scanner = mkn::kul::env::get("MKN_CLANG_SCAN_DEPS", ""); !scanner.empty())
+    return scanner;
+  std::string const bin = Compilers::INSTANCE().identify(CXX(compiler)).binary;
+  auto const file = std::filesystem::path(bin).filename().string();
+  std::string name = file;
+  for (auto const* const c : {"clang++", "clang"})
+    if (auto const at = name.find(c); at != std::string::npos) {
+      name = "clang-scan-deps" + name.substr(at + std::string(c).size());
+      break;
+    }
+  return bin.substr(0, bin.size() - file.size()) + name;  // the directory as written
+}
+
+inline ProcessCapture ClangCompiler::scanModules(std::string const& compiler, std::string const& db,
+                                                 std::size_t const threads) const
+    KTHROW(mkn::kul::Exception) {
+  mkn::kul::Process p(std::array<std::string, 6>{scanDeps(compiler), "-format=p1689",
+                                                 "-compilation-database", db, "-j",
+                                                 std::to_string(threads ? threads : 1)});
+  ProcessCapture pc;
+  pc.setProcess(p);
+  pc.cmd(p.toString());
+  try {
+    p.start();
+  } catch (std::exception const&) {
+    pc.exception(std::current_exception());
+  }
   return pc;
 }
 
@@ -256,11 +300,8 @@ inline ProcessCapture GccCompiler::buildExecutable(LinkDAO& dao) const KTHROW(mk
   ProcessCapture pc;
   try {
     auto const id = Compilers::INSTANCE().identify(linker);
-    std::string const bin = LD(id.binary);
-    mkn::kul::Process p(id.prefix.empty() ? bin : id.prefix[0]);
-    for (size_t i = 1; i < id.prefix.size(); i++) p.arg(id.prefix[i]);
-    if (!id.prefix.empty()) p.arg(bin);
-    for (std::string const& t : id.trailing) p.arg(t);
+    auto const bin = envCommand("LD", {id.binary});
+    mkn::kul::Process p(commandStart(id, bin));
     for (std::string const& path : libPaths) p.arg("-L" + path);
     if (mode == Mode::STAT) p.arg("-static");
     if (env.compilationInfo.rpathing && (mode == Mode::SHAR || mode == Mode::NONE)) {
@@ -269,7 +310,7 @@ inline ProcessCapture GccCompiler::buildExecutable(LinkDAO& dao) const KTHROW(mk
     p.arg("-o").arg(exe);
     for (std::string const& d : dirs)
       for (auto const& o : objectFiles(env.compilationInfo, d)) p.arg(o);
-    for (std::string const& o : objects) p << mkn::kul::fsys::escm(o);
+    for (std::string const& o : objects) p.arg(o);
     for (std::string const& lib : libs) p.arg(linkArg(lib));
     for (std::string const& s : mkn::kul::cli::asArgs(linkerEnd)) p << s;
 
@@ -301,16 +342,14 @@ inline ProcessCapture GccCompiler::buildLibrary(LinkDAO& dao) const KTHROW(mkn::
                                                        : libName(env.compilationInfo, out_name)))
                             .string();
   mkOutDir(lib_file);
-  std::string const lib = mkn::kul::fsys::esc(lib_file);
+  std::string const& lib = lib_file;
 
   ProcessCapture pc;
   try {
     auto const id = Compilers::INSTANCE().identify(linker);
-    std::string const bin = (mode == Mode::SHAR) ? LD(id.binary) : id.binary;
-    mkn::kul::Process p(id.prefix.empty() ? bin : id.prefix[0]);
-    for (size_t i = 1; i < id.prefix.size(); i++) p.arg(id.prefix[i]);
-    if (!id.prefix.empty()) p.arg(bin);
-    for (std::string const& t : id.trailing) p.arg(t);
+    auto const bin =
+        (mode == Mode::SHAR) ? envCommand("LD", {id.binary}) : std::vector<std::string>{id.binary};
+    mkn::kul::Process p(commandStart(id, bin));
     if (mode == Mode::SHAR) p.arg("-shared").arg("-o");
     p.arg(lib);
 #if !defined(__APPLE__)
@@ -319,7 +358,7 @@ inline ProcessCapture GccCompiler::buildLibrary(LinkDAO& dao) const KTHROW(mkn::
 #endif
     for (std::string const& d : dirs)
       for (auto const& o : objectFiles(env.compilationInfo, d)) p.arg(o);
-    for (std::string const& o : objects) p << mkn::kul::fsys::escm(o);
+    for (std::string const& o : objects) p.arg(o);
 
     if (mode == Mode::SHAR) {
       for (std::string const& path : libPaths) p.arg("-L" + path);
