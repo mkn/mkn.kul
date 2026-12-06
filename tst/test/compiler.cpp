@@ -3,10 +3,12 @@
 #include "test_common.hpp"
 
 #include "mkn/kul/cli.hpp"
+#include "mkn/kul/env.hpp"
 #include "mkn/kul/lang/cpp/compilers.hpp"
 #include "mkn/kul/lang/cpp/gcc.hpp"
 #include "mkn/kul/lang/cpp/nvcc.hpp"
 #include "mkn/kul/lang/compiler.hpp"
+#include "mkn/kul/lang/dependencies.hpp"
 #include "mkn/kul/lang/def.hpp"
 #include "mkn/kul/io.hpp"
 #include "mkn/kul/os.hpp"
@@ -16,6 +18,7 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -86,6 +89,96 @@ TEST(CompilerTests, ModeToStringIsModeFromsInverse) {
 TEST(CompilerTests, ClangResolvesToClangFamily) {
   EXPECT_EQ("clang", Compilers::INSTANCE().base("clang"));
   EXPECT_EQ("clang++", Compilers::INSTANCE().base("clang++"));
+}
+
+// the scanner of a compiler string: version suffix kept, target prefix and flags dropped
+TEST(CompilerTests, ClangScanDepsBesideTheCompiler) {
+  using mkn::kul::lang::cpp::ClangCompiler;
+  auto const keep = [](char const* const v) {
+    return mkn::kul::env::EXISTS(v) ? std::optional<std::string>{mkn::kul::env::GET(v)}
+                                    : std::nullopt;
+  };
+  auto const cxx = keep("CXX"), scan = keep("MKN_CLANG_SCAN_DEPS");
+  mkn::kul::env::SET("CXX", nullptr);
+  mkn::kul::env::SET("MKN_CLANG_SCAN_DEPS", nullptr);
+
+  EXPECT_EQ("clang-scan-deps", ClangCompiler::scanDeps("clang++ -std=c++20"));
+  EXPECT_EQ("clang-scan-deps-22", ClangCompiler::scanDeps("ccache clang++-22 -fPIC"));
+  EXPECT_EQ("/opt/llvm/bin/clang-scan-deps-22", ClangCompiler::scanDeps("/opt/llvm/bin/clang-22"));
+#if defined(_WIN32)  // a backslash separates only there; compiler strings are split as a shell
+                     //  does, so a settings file writes it doubled (or /)
+  EXPECT_EQ(R"(C:\llvm\clang-scan-deps-22)", ClangCompiler::scanDeps(R"(C:\\llvm\\clang++-22)"));
+#endif
+  EXPECT_EQ("clang-scan-deps-18", ClangCompiler::scanDeps("x86_64-linux-gnu-clang++-18"));
+  mkn::kul::env::SET("CXX", "clang++-19 -O2");
+  EXPECT_EQ("clang-scan-deps-19", ClangCompiler::scanDeps("clang++"));
+  mkn::kul::env::SET("MKN_CLANG_SCAN_DEPS", "/my/scanner");
+  EXPECT_EQ("/my/scanner", ClangCompiler::scanDeps("clang++"));
+
+  mkn::kul::env::SET("CXX", cxx ? cxx->c_str() : nullptr);
+  mkn::kul::env::SET("MKN_CLANG_SCAN_DEPS", scan ? scan->c_str() : nullptr);
+}
+
+// a compiler string, or CC / CXX / LD, that is an existing file whole is that file: on Windows a
+//  path with single backslashes (as environment variables hold them), anywhere one with spaces
+TEST(CompilerTests, CommandNamingAFileIsTheFile) {
+  auto const dir = std::filesystem::temp_directory_path() / "mkn kul command";
+  std::filesystem::create_directories(dir);
+  auto const file = (dir / "my clang++.exe").string();  // native separators
+  {
+    mkn::kul::io::Writer{file} << "";
+  }
+  using mkn::kul::lang::commandArgs;
+  EXPECT_EQ(std::vector<std::string>{file}, commandArgs(file));
+  EXPECT_EQ((std::vector<std::string>{"clang++", "-m64"}), commandArgs("clang++ -m64"));
+  EXPECT_EQ(file, Compilers::INSTANCE().identify(file).binary);
+
+  auto const ld = mkn::kul::env::EXISTS("LD") ? std::optional<std::string>{mkn::kul::env::GET("LD")}
+                                              : std::nullopt;
+  mkn::kul::env::SET("LD", file.c_str());
+  auto const cmd = link(info("lib", "so"), Mode::NONE, {}, false);  // dry run, LD as the linker
+  mkn::kul::env::SET("LD", ld ? ld->c_str() : nullptr);
+  EXPECT_NE(std::string::npos, cmd.find(file)) << cmd;
+  std::filesystem::remove_all(dir);
+}
+
+// dependency files as gcc / clang (-MMD -MF), nvcc and MSVC (-sourceDependencies) write them
+TEST(CompilerTests, DependencyFilesRead) {
+  using V = std::vector<std::string>;
+  namespace deps = mkn::kul::lang::dependencies;
+  EXPECT_EQ((V{"a.cpp", "h.hpp", "my dir/x.h", "$p.h"}),
+            deps::make("bin/a.o: a.cpp h.hpp \\\n  my\\ dir/x.h $$p.h\n"));
+  EXPECT_EQ((V{"a.cu", "/usr/cuda/x.h", "h.hpp"}),  // nvcc: a space before the colon
+            deps::make("a.o : a.cu \\\n    /usr/cuda/x.h \\\n    h.hpp\n"));
+  EXPECT_EQ((V{R"(C:\s\a.cpp)", "C:/s/h.hpp"}),  // Windows: drive colons, backslash separators
+            deps::make("C:\\b\\a.o: C:\\s\\a.cpp \\\r\n C:/s/h.hpp\r\n"));
+  EXPECT_EQ((V{"a.cpp"}), deps::make("a.o: a.cpp\nh.hpp:\n"));  // the first rule only
+  // gcc 14's escapes (a.cpp including "tab<TAB>here.h", "bs\ sp.h", "mid\dle.h", "sp ace.h"): a
+  //  run of backslashes before a space or tab is halved, an odd one escapes it
+  EXPECT_EQ((V{"a.cpp", "tab\there.h", R"(bs\ sp.h)", R"(mid\dle.h)", "sp ace.h"}),
+            deps::make("a.o: a.cpp tab\\\there.h bs\\\\\\ sp.h mid\\dle.h sp\\ ace.h\n"));
+  EXPECT_EQ((V{R"(C:\src\ my.h)", R"(x\)", "y"}), deps::make("a.o: C:\\src\\\\\\ my.h x\\\\ y\n"));
+  EXPECT_EQ(V{}, deps::make(""));
+
+  auto const json = R"({
+    "Version": "1.2",
+    "Data": {
+      "Source": "c:\\src\\a b\\a.cpp",
+      "ProvidedModule": "",
+      "Includes": [ "c:\\src\\h.hpp" , "c:\\inc\\q\"uote\u00e9.h" ],
+      "ImportedModules": [], "ImportedHeaderUnits": []
+    }
+  })";
+  EXPECT_EQ((V{R"(c:\src\a b\a.cpp)", R"(c:\src\h.hpp)", "c:\\inc\\q\"uote\xc3\xa9.h"}),
+            deps::msvc(json));
+  EXPECT_EQ(V{}, deps::msvc("{}"));
+  EXPECT_EQ((V{"C:/src/\xF0\x9F\x98\x80.cpp"}),  // a surrogate pair: one character
+            deps::msvc(R"({"Source": "C:/src/\uD83D\uDE00.cpp"})"));
+
+  auto const* gcc = gcc_like("g++");
+  ASSERT_TRUE(gcc);
+  EXPECT_EQ((V{"-MMD", "-MF", "x.d"}), gcc->dependencyArgs("x.d"));
+  EXPECT_FALSE(gcc->dependencies("no such file.d"));
 }
 
 // clang on Windows targets the MSVC ABI: its driver resolves "-lfoo" by
@@ -286,4 +379,20 @@ TEST(CompilerTests, ContextCompileCommandWithoutDefaultsToFull) {
   } ctx;
   mkn::kul::lang::Context const& c = ctx;
   EXPECT_EQ("cc -flto a.cpp", c.compileCommandFor("a.cpp", {"lto"}));
+}
+
+// a directory, its name with a space too: one -I argument as it is; a file: -include and the file
+TEST(CompilerTests, GccIncludeArgs) {
+  auto const base = std::filesystem::temp_directory_path() / "mkn_kul_test with space";
+  std::filesystem::create_directories(base / "inc");
+  mkn::kul::io::Writer((base / "pre.hpp").string()) << "";
+  {  // left before removing it: Windows does not remove a working directory
+    mkn::kul::os::PushDir const pushd(base.string());
+    EXPECT_EQ(GccCompiler{}.includeArgs("inc"), std::vector<std::string>{"-Iinc"});
+    EXPECT_EQ(GccCompiler{}.includeArgs(base.string()),
+              std::vector<std::string>{"-I" + base.string()});
+    EXPECT_EQ(GccCompiler{}.includeArgs("pre.hpp"),
+              (std::vector<std::string>{"-include", "pre.hpp"}));
+  }
+  std::filesystem::remove_all(base);
 }
