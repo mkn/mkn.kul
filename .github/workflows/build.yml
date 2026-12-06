@@ -26,17 +26,40 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-26.04-arm]
         cc: [gcc, clang]
+        libc: [glibc]
+        include:
+        - os: ubuntu-latest
+          cc: gcc
+          libc: musl
+        - os: ubuntu-26.04-arm
+          cc: gcc
+          libc: musl
     steps:
     - uses: actions/checkout@v6
 
     - name: "Build/Test"
+      env:
+        ARM: ${{ matrix.os == 'ubuntu-26.04-arm' }}
+        LIBC: ${{ matrix.libc }}
+        CC_NAME: ${{ matrix.cc }}
       run: |
-        ASSET=mkn_nix
-        [ "${{ matrix.os }}" = "ubuntu-26.04-arm" ] && ASSET=mkn_arm_linux
+        if [ "$LIBC" = musl ]; then ASSET=mkn_alpine; else ASSET=mkn_nix; fi
+        if [ "$ARM" = true ]; then
+          if [ "$LIBC" = musl ]; then ASSET=mkn_alpine_arm; else ASSET=mkn_arm_linux; fi
+        fi
         $CURL_GET -o mkn ${PATH_GET}/${ASSET}
         chmod +x mkn
-        [ "${{ matrix.cc }}" = "clang" ] && export CC=clang CXX=clang++
-        ./mkn clean build run -dtOp test,usage,test_bon -a "-std=c++20 -fPIC -Wextra-semi" -W 9 -P "$MKN_VERSIONS"
+        export BUILD='./mkn clean build run -dtOp test,usage,test_bon -a "-std=c++20 -fPIC -Wextra-semi" -W 9 -P "$MKN_VERSIONS"'
+        if [ "$LIBC" = musl ]; then
+          # Alpine in docker run, not container:: the runner's node (checkout's) has no ARM musl build
+          docker run --rm -e MKN_VERSIONS -e BUILD -v "$PWD:/w" -w /w alpine:latest sh -euc '
+            apk add --no-cache bash g++ git linux-headers make
+            git config --global --add safe.directory "*"
+            eval "$BUILD"'
+        else
+          [ "$CC_NAME" = clang ] && export CC=clang CXX=clang++
+          eval "$BUILD"
+        fi
 
   macos:
     runs-on: macos-latest
