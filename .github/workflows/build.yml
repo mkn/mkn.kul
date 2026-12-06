@@ -14,6 +14,9 @@ env:
   KLOG: 3
   CURL_GET: curl -fL --retry 3 --retry-delay 2
   PATH_GET: https://github.com/mkn/mkn/releases/latest/download
+  # every dependency version: master's on master (PRs into it, pushes to it), else latest (the
+  #  defaults, -P "" is an error); mkn ... -P "$MKN_VERSIONS"
+  MKN_VERSIONS: ${{ format('parse.yaml.version={0},clang.tidy.version={0},cpp.iwyu.version={0},clang.format.version={0}', (github.base_ref || github.ref_name) == 'master' && 'master' || 'latest') }}
 
 jobs:
   ubuntu:
@@ -33,7 +36,7 @@ jobs:
         $CURL_GET -o mkn ${PATH_GET}/${ASSET}
         chmod +x mkn
         [ "${{ matrix.cc }}" = "clang" ] && export CC=clang CXX=clang++
-        ./mkn clean build run -dtOp test,usage,test_bon -a "-std=c++20 -fPIC -Wextra-semi" -W 9
+        ./mkn clean build run -dtOp test,usage,test_bon -a "-std=c++20 -fPIC -Wextra-semi" -W 9 -P "$MKN_VERSIONS"
 
   macos:
     runs-on: macos-latest
@@ -44,7 +47,7 @@ jobs:
       run: |
         $CURL_GET -o mkn ${PATH_GET}/mkn_arm_osx
         chmod +x mkn
-        ./mkn clean build run -dtOp test,usage,test_bon -a "-std=c++20 -fPIC -Wextra-semi" -W 9
+        ./mkn clean build run -dtOp test,usage,test_bon -a "-std=c++20 -fPIC -Wextra-semi" -W 9 -P "$MKN_VERSIONS"
 
   windows:
     runs-on: windows-latest
@@ -62,7 +65,7 @@ jobs:
       run: | # /bin/link interferes with cl/link.exe
         bash -c "rm /bin/link"
         bash -c '$CURL_GET -o mkn.exe ${PATH_GET}/mkn.exe'
-        bash -c './mkn clean build run -dtKOp test,usage -a "-EHsc -std:c++20"'
+        bash -c './mkn clean build run -dtKOp test,usage -a "-EHsc -std:c++20" -P "$MKN_VERSIONS"'
 
   windows_clang:
     runs-on: windows-latest
@@ -79,4 +82,4 @@ jobs:
       run: |
         bash -c '$CURL_GET -o mkn.exe ${PATH_GET}/mkn.exe'
         clang++ --version
-        mkn.exe clean build run -dtKOp test,usage -x res/mkn/clang_win
+        mkn.exe clean build run -dtKOp test,usage -x res/mkn/clang_win -P "%MKN_VERSIONS%"
