@@ -32,15 +32,11 @@ public:
   template <typename C, std::enable_if_t<is_span_like_v<C>, bool> = 0>
   Span(C& c);
 
-  auto&       operator[](SIZE i);
-  auto const& operator[](SIZE i) const;
-
-  auto  data();
-  auto  data()  const;
-  auto  begin();
-  auto  begin() const;
-  auto  end();
-  auto  end()   const;
+  // shallow, as std::span: a const Span still writes its elements; read only: as_const(span)
+  T& operator[](SIZE i) const;
+  T* data()  const;
+  T* begin() const;
+  T* end()   const;
 
   SIZE const& size() const;
 
@@ -55,6 +51,10 @@ public:
   template <typename C, std::enable_if_t<is_span_like_v<C>, bool> = 0>
   auto& operator=(C& c);
 };
+
+// a read only view of span
+template <typename T, typename SIZE>
+Span<T const, SIZE> as_const(Span<T, SIZE> const& span);
 ```
 
 ## class `SpanSet<T, SIZE>`

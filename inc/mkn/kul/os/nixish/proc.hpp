@@ -310,8 +310,9 @@ void Process::run() KTHROW(mkn::kul::proc::Exception) {
                          // it'll die soon, like you.
     for (auto const& ev : vars()) env::SET(ev.first.c_str(), ev.second.c_str());
 
+    if (!this->directory().empty() and !mkn::kul::env::CWD(this->directory()))
+      childFail("chdir failed");
     try {
-      if (!this->directory().empty()) mkn::kul::env::CWD(this->directory());
       this->child();
     } catch (...) {
     }

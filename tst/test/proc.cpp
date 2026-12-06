@@ -127,6 +127,14 @@ TEST(Process_Test, LiteralDirectory) {
   EXPECT_EQ(pc.outs(), "/\n");
 }
 
+// a directory that cannot be entered fails the launch, it does not run where the parent is
+TEST(Process_Test, MissingDirectoryFails) {
+  mkn::kul::Process p("pwd", "/no/such/directory_kul_proc_test");
+  mkn::kul::ProcessCapture pc(p);
+  EXPECT_ANY_THROW(p.start());
+  EXPECT_EQ(pc.outs(), "");
+}
+
 // a path is a command (one argument), not an argv of its components
 TEST(Process_Test, PathCommand) {
   mkn::kul::Process p(std::filesystem::path{"true"});
