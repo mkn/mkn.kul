@@ -15,6 +15,9 @@ concurrency:
 env:
   CURL_GET: curl -fL --retry 3 --retry-delay 2
   PATH_GET: https://github.com/mkn/mkn/releases/latest/download
+  # every dependency version: master's on master (PRs into it, pushes to it), else latest (the
+  #  defaults, -P "" is an error); mkn ... -P "$MKN_VERSIONS"
+  MKN_VERSIONS: ${{ format('parse.yaml.version={0},clang.tidy.version={0},cpp.iwyu.version={0},clang.format.version={0}', (github.base_ref || github.ref_name) == 'master' && 'master' || 'latest') }}
 
 jobs:
   clang-format:
@@ -64,7 +67,7 @@ jobs:
     - run: |
         $CURL_GET -o mkn ${PATH_GET}/mkn_nix
         chmod +x mkn
-        KLOG=3 ./mkn build -dtKOqp iwyu_fix -a "-std=c++20 -fPIC" # build: the module must link
+        KLOG=3 ./mkn build -dtKOqp iwyu_fix -a "-std=c++20 -fPIC" -P "$MKN_VERSIONS" # build: the module must link
         git config --global --add safe.directory "$PWD"
         if ! git diff --exit-code -- inc tst; then
           echo "run: mkn build -p iwyu_fix, and commit the result"
@@ -96,7 +99,7 @@ jobs:
         git config --global --add safe.directory "$PWD"
         $CURL_GET -o mkn ${PATH_GET}/mkn_nix
         chmod +x mkn && mv mkn /usr/local/bin/mkn
-        python3 res/ci/compile_db.py test,usage -dKO -a "-std=c++20 -fPIC"
+        python3 res/ci/compile_db.py test,usage -dKO -a "-std=c++20 -fPIC" -P "$MKN_VERSIONS"
 
     - continue-on-error: true # warning only (step level: the job stays green)
       run: |

@@ -5,10 +5,12 @@ name: mkn.kul
 #  the first change after a release bumps it
 version: 0.3.0
 property:
-  # dependency versions, only here: master on master, latest on the latest branch, releases pinned in tags
-  parse.yaml.version: master
-  clang.tidy.version: master
-  cpp.iwyu.version: master
+  # dependency versions, only here: latest (master and latest the same), pinned to release tags by
+  #  release.yml; CI on master builds master's: -P "$MKN_VERSIONS" (.github/workflows)
+  parse.yaml.version: latest
+  clang.tidy.version: latest
+  cpp.iwyu.version: latest
+  clang.format.version: latest
 
 parent: include
 
@@ -45,8 +47,13 @@ profile:
   main: tst/usage.cpp
 
 - name: format
-  mod: |
-    clang.format#master{init{style: file, types: hpp cpp ipp, paths: .}}
+  mod:
+  - name: clang.format
+    version: ${clang.format.version}
+    init:
+      style: file
+      types: hpp cpp ipp
+      paths: .
 
 # include-what-you-use report for inc/, needs iwyu on PATH, see res/iwyu.imp
 - name: iwyu
