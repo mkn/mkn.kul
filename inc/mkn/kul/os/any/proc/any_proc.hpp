@@ -44,6 +44,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/defs.hpp"
 
 #include <concepts>
+#include <filesystem>
 #include <cstdint>
 #include <cstdio>
 #include <ranges>
@@ -125,10 +126,11 @@ namespace mkn::kul {
 
 // a process's argv as a container (std::array when its size is known at the call, else e.g. a
 //  std::vector): each element one argument as it is, unlike a command string, split as a shell
-//  would
+//  would. A std::filesystem::path is a range of its components: a command, not an argv
 template <typename R>
 concept ProcessArgv =
     std::ranges::input_range<R const> && !std::convertible_to<R const&, std::string_view> &&
+    !std::same_as<R, std::filesystem::path> &&
     std::constructible_from<std::string, std::ranges::range_reference_t<R const>>;
 
 class AProcess {
