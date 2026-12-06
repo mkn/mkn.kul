@@ -40,7 +40,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/os/nixish/threads/def.hpp"
 
 #include <signal.h>
+// backtrace(): glibc, macOS and the BSDs have <execinfo.h>, musl does not; 0 / 1 overrides
+#ifndef MKN_KUL_BACKTRACE
+#if __has_include(<execinfo.h>)
+#define MKN_KUL_BACKTRACE 1
+#else
+#define MKN_KUL_BACKTRACE 0
+#endif
+#endif /* MKN_KUL_BACKTRACE */
+#if MKN_KUL_BACKTRACE
 #include <execinfo.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -84,6 +94,11 @@ inline std::vector<std::string> stacktrace(ucontext_t* /*uc*/ = nullptr, int /*s
 
   std::vector<std::string> v;
 
+#if !MKN_KUL_BACKTRACE
+  (void)euaddr;
+  v.emplace_back("no backtrace on this libc");
+  return v;
+#else
   if (!euaddr) {
     v.emplace_back("eu-addr2line not found, install elfutils");
     return v;
@@ -102,6 +117,7 @@ inline std::vector<std::string> stacktrace(ucontext_t* /*uc*/ = nullptr, int /*s
     if (system(syscom) != 0) fprintf(stderr, "eu-addr2line failed\n");
   }
   return v;
+#endif
 }
 
 inline void print_stacktrace() {

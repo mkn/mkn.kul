@@ -37,7 +37,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <unistd.h>
-#include <bits/types/struct_rusage.h>
 #include <cstdint>
 
 namespace mkn {
