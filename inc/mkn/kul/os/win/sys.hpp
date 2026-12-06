@@ -63,11 +63,14 @@ class SharedLibrary {
   std::filesystem::path const _p;
 
  public:
+  // a bare file name not in the working directory: found as LoadLibrary finds it
   SharedLibrary(std::filesystem::path const& p) KTHROW(Exception) : _p(p) {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(_p, ec))
+    bool const file = std::filesystem::is_regular_file(_p, ec);
+    if (!file and _p.has_parent_path())
       KEXCEPT(Exception, "Library attempted to be loaded does not exist: ", _p.string());
-    _handle = LoadLibraryA(std::filesystem::absolute(_p, ec).string().c_str());
+    auto const name = file ? std::filesystem::absolute(_p, ec).string() : _p.string();
+    _handle = LoadLibraryA(name.c_str());
     if (!_handle)
       KEXCEPT(Exception, "Cannot load library: ", _p.string(), " - Error: ", GetLastError());
     _loaded = 1;
@@ -81,6 +84,12 @@ class SharedLibrary {
   std::filesystem::path const& path() const { return _p; }
   MKN_KUL_DEPRECATED("use std::filesystem::path") mkn::kul::File file() const {
     return mkn::kul::File(_p.string());
+  }
+
+  // null when the library has no such symbol (SharedFunction throws)
+  template <class F>
+  F* function(std::string const& name) const {
+    return reinterpret_cast<F*>(GetProcAddress(_handle, name.c_str()));
   }
 };
 
