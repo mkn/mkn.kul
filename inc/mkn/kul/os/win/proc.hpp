@@ -103,6 +103,12 @@ class Process : public mkn::kul::AProcess {
   template <ProcessArgv R>
   Process(R const& argv, std::filesystem::path const& path, bool const& wfe = true)
       : mkn::kul::AProcess(argv, path.string(), wfe) {}
+  // a directory as a literal: const char* -> bool (a standard conversion) would beat -> path
+  Process(std::string const& cmd, char const* path, bool const& wfe = true)
+      : mkn::kul::AProcess(cmd, path, wfe) {}
+  template <ProcessArgv R>
+  Process(R const& argv, char const* path, bool const& wfe = true)
+      : mkn::kul::AProcess(argv, path, wfe) {}
   template <std::same_as<mkn::kul::Dir> D>
   MKN_KUL_DEPRECATED("use std::filesystem::path")
   Process(std::string const& cmd, D const& d, bool const& wfe = true)

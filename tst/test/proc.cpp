@@ -7,6 +7,7 @@
 
 #include <array>
 #include <csignal>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -116,6 +117,21 @@ TEST(Process_Test, ListedArgvRunsAsGiven) {
   mkn::kul::ProcessCapture pc(p);
   p.start();
   EXPECT_EQ(pc.outs(), "-DX=\"a b\"|");
+}
+
+// a literal directory is the directory, not the wait flag
+TEST(Process_Test, LiteralDirectory) {
+  mkn::kul::Process p("pwd", "/");
+  mkn::kul::ProcessCapture pc(p);
+  p.start();
+  EXPECT_EQ(pc.outs(), "/\n");
+}
+
+// a path is a command (one argument), not an argv of its components
+TEST(Process_Test, PathCommand) {
+  mkn::kul::Process p(std::filesystem::path{"true"});
+  EXPECT_NO_THROW(p.start());
+  EXPECT_EQ(p.exitCode(), 0);
 }
 
 TEST(Process_Test, ListedArgvFromAVectorWithoutCapture) {
