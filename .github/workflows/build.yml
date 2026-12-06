@@ -21,18 +21,28 @@ env:
 jobs:
   ubuntu:
     runs-on: ${{ matrix.os }}
+    # musl: Alpine (x86_64 only: mkn releases no ARM musl binary, nor runs the runner's node there)
+    container: ${{ matrix.libc == 'musl' && 'alpine:latest' || '' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-26.04-arm]
         cc: [gcc, clang]
+        libc: [glibc]
+        include:
+        - os: ubuntu-latest
+          cc: gcc
+          libc: musl
     steps:
+    - if: matrix.libc == 'musl'
+      run: apk add --no-cache bash curl g++ git linux-headers make
     - uses: actions/checkout@v6
 
     - name: "Build/Test"
       run: |
         ASSET=mkn_nix
         [ "${{ matrix.os }}" = "ubuntu-26.04-arm" ] && ASSET=mkn_arm_linux
+        [ "${{ matrix.libc }}" = "musl" ] && ASSET=mkn_alpine
         $CURL_GET -o mkn ${PATH_GET}/${ASSET}
         chmod +x mkn
         [ "${{ matrix.cc }}" = "clang" ] && export CC=clang CXX=clang++
