@@ -42,6 +42,8 @@ All public symbols live under the `mkn::kul` namespace (or sub-namespaces noted 
 32. [CPU Utilities (`cpu.hpp`)](doc/mkn/kul/cpu.md)
 33. [Inter-Process Communication (`ipc.hpp`)](doc/mkn/kul/ipc.md)
 34. [System Utilities (`sys.hpp`)](doc/mkn/kul/sys.md)
+35. [Generator (`generator.hpp`)](doc/mkn/kul/generator.md)
+36. [Path Patterns (`tree.hpp`)](doc/mkn/kul/tree.md)
 
 ---
 
