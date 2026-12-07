@@ -49,14 +49,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <utility>
 #include <vector>
 #include <coroutine>
+#include <compare>
 
 namespace mkn::kul::fsys {
 
 struct TreeEntry {
   enum class Kind : std::uint8_t { file, dir };
 
-  Kind kind;
+  Kind kind;                   // what the path resolves to, symlinks followed
   std::filesystem::path path;  // as the pattern writes it: relative to the root if it is
+  // the filesystem's own view, queried only when asked: entry.is_symlink(), entry.file_size() ...
+  //  (what a directory listing reports comes cached on most systems)
+  std::filesystem::directory_entry entry;
 };
 
 class Tree {
@@ -118,32 +122,37 @@ inline Generator<TreeEntry> Tree::walk_(std::filesystem::path const dir,
   auto const& part = parts_[i];
   auto const last = i + 1 == parts_.size();
 
-  std::vector<std::string> names;  // this directory's matches, held while this level is walked
+  // this directory's matches, held while this level is walked: a listing's entries as listed
+  std::vector<std::pair<std::string, std::filesystem::directory_entry>> matches;
   if (!part.regex)
-    names.push_back(part.name);
+    matches.emplace_back(part.name, std::filesystem::directory_entry{});
   else {
     std::error_code ec;
     for (auto it = std::filesystem::directory_iterator{root_ / dir, ec};
          !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
       auto name = it->path().filename().string();
-      if (std::regex_match(name, *part.regex)) names.push_back(std::move(name));
+      if (std::regex_match(name, *part.regex)) matches.emplace_back(std::move(name), *it);
     }
     check(ec, dir);
-    std::sort(names.begin(), names.end());
+    std::sort(matches.begin(), matches.end(),
+              [](auto const& a, auto const& b) { return a.first < b.first; });
   }
 
-  for (auto const& name : names) {
+  for (auto& [name, entry] : matches) {
     auto const path = dir / name;
     std::error_code ec;
-    auto const status = std::filesystem::status(root_ / path, ec);
+    if (!part.regex)
+      entry = std::filesystem::directory_entry{root_ / path, ec};  // a name: looked up
+    check(ec, path);
+    auto const status = entry.status(ec);  // links followed: what the entry is
     check(ec, path);
     if (std::filesystem::is_directory(status)) {
       if (last)
-        co_yield TreeEntry{TreeEntry::Kind::dir, path};
+        co_yield TreeEntry{TreeEntry::Kind::dir, path, std::move(entry)};
       else
-        for (auto const& entry : walk_(path, i + 1)) co_yield entry;
+        for (auto const& child : walk_(path, i + 1)) co_yield child;
     } else if (last && std::filesystem::exists(status))
-      co_yield TreeEntry{TreeEntry::Kind::file, path};
+      co_yield TreeEntry{TreeEntry::Kind::file, path, std::move(entry)};
   }
 }
 

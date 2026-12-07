@@ -106,3 +106,17 @@ TEST_F(TreeTest, anUnreadableDirectoryThrows) {
   EXPECT_THROW((void)walk("locked/(.*)"), fs::filesystem_error);
   EXPECT_EQ(walk("(a)/(.*)"), (V{"f a/other.cpp", "f a/test_x.cpp"}));  // not listed: no error
 }
+
+TEST_F(TreeTest, aSymlinkIsFollowedAndKnownOnAsking) {
+  std::error_code ec;
+  fs::create_directory_symlink(root / "a", root / "c", ec);
+  if (!ec) fs::create_symlink(root / "top.cpp", root / "l.cpp", ec);
+  if (ec) GTEST_SKIP() << "no symlinks here: " << ec.message();
+  std::vector<std::string> seen;
+  for (auto const& e : mkn::kul::fsys::Tree{"(.*)", root}.walk())
+    seen.push_back((e.entry.is_symlink() ? "link " : "") + e.path.generic_string() +
+                   (e.kind == mkn::kul::fsys::TreeEntry::Kind::dir ? "/" : ""));
+  EXPECT_EQ(seen, (V{"a/", "b/", "link c/", "link l.cpp", "top.cpp"}));
+  EXPECT_EQ(walk("c/(test_\\w+).cpp"), (V{"f c/test_x.cpp"}));  // through a linked directory
+  EXPECT_EQ(walk("c"), (V{"d c"}));                             // a name, looked up
+}
