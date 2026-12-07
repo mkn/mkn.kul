@@ -3,6 +3,7 @@
 #include "mkn/kul/tree.hpp"
 
 #include <filesystem>
+#include <system_error>
 #include <fstream>
 #include <random>
 #include <string>
@@ -23,7 +24,11 @@ class TreeTest : public ::testing::Test {
       std::ofstream{root / file} << "\n";
     }
   }
-  void TearDown() override { fs::remove_all(root); }
+  void TearDown() override {
+    std::error_code ec;
+    fs::permissions(root / "locked", fs::perms::owner_all, ec);  // to remove it
+    fs::remove_all(root);
+  }
 
   // each match as "f path" or "d path", in the order yielded
   [[nodiscard]] std::vector<std::string> walk(std::string const& pattern) const {
@@ -80,4 +85,22 @@ TEST_F(TreeTest, aNamedTreeWalksInPlaceAndAgain) {
     for (auto const& entry : tree.walk()) seen.push_back(entry.path.generic_string());
     EXPECT_EQ(seen, (V{"a/test_x.cpp", "b/test_y.cpp"}));
   }
+}
+
+TEST_F(TreeTest, aConstTemporaryIsCopiedIntoTheWalk) {
+  auto const make = [&]() -> mkn::kul::Tree const { return mkn::kul::Tree{"b/(.*)", root}; };
+  auto walk = make().walk();  // the tree is gone: the walk holds its own
+  std::vector<std::string> seen;
+  for (auto const& entry : walk) seen.push_back(entry.path.generic_string());
+  EXPECT_EQ(seen, (V{"b/deep", "b/test_y.cpp"}));
+}
+
+TEST_F(TreeTest, anUnreadableDirectoryThrows) {
+  fs::create_directories(root / "locked" / "x");
+  fs::permissions(root / "locked", fs::perms::none);
+  std::error_code ec;
+  if (fs::directory_iterator{root / "locked", ec}; !ec)
+    GTEST_SKIP() << "the directory is readable anyway (root, or no POSIX permissions)";
+  EXPECT_THROW((void)walk("locked/(.*)"), fs::filesystem_error);
+  EXPECT_EQ(walk("(a)/(.*)"), (V{"f a/other.cpp", "f a/test_x.cpp"}));  // not listed: no error
 }

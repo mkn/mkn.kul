@@ -32,7 +32,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define MKN_KUL_TREE_HPP_
 
 // Tree: what a path pattern names under a root, walked a directory at a time and yielded as found
-//  (Generator: nothing kept but the directory being looked at); see doc/mkn/kul/tree.md
+//  (Generator: a sorted list of matches per pattern level being walked, nothing else kept); see
+//  doc/mkn/kul/tree.md
 
 #include "mkn/kul/generator.hpp"
 
@@ -80,14 +81,13 @@ class Tree {
   }
 
   // every match, each directory's sorted: all parts but the last name directories, the last files
-  //  and directories; nothing below the pattern's depth. A named tree is walked in place (it must
-  //  outlive the walk), a temporary one is moved into it: for (auto& e : Tree{"x/(.*)"}.walk())
+  //  and directories; nothing below the pattern's depth. What doesn't exist matches nothing, a
+  //  directory that can't be read throws std::filesystem::filesystem_error from the walk. A named
+  //  tree is walked in place (it must outlive the walk), a temporary one is moved (a const one
+  //  copied) into it: for (auto& e : Tree{"x/(.*)"}.walk())
   [[nodiscard]] Generator<TreeEntry> walk() const& { return walk_(start_, 0); }
-  [[nodiscard]] Generator<TreeEntry> walk() && {
-    return [](Tree const self) -> Generator<TreeEntry> {
-      for (auto const& entry : self.walk_(self.start_, 0)) co_yield entry;
-    }(std::move(*this));
-  }
+  [[nodiscard]] Generator<TreeEntry> walk() && { return owned(std::move(*this)); }
+  [[nodiscard]] Generator<TreeEntry> walk() const&& { return owned(*this); }
 
  private:
   struct Part {
@@ -95,8 +95,18 @@ class Tree {
     std::optional<std::regex> regex;
   };
 
+  [[nodiscard]] static Generator<TreeEntry> owned(Tree const self) {
+    for (auto const& entry : self.walk_(self.start_, 0)) co_yield entry;
+  }
   [[nodiscard]] Generator<TreeEntry> walk_(std::filesystem::path const dir,
                                            std::size_t const i) const;
+
+  // a path that doesn't exist, or a file where a directory was named, matches nothing; any other
+  //  error is the walk's
+  void check(std::error_code const& ec, std::filesystem::path const& path) const {
+    if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory)
+      throw std::filesystem::filesystem_error{"Tree::walk", root_ / path, ec};
+  }
 
   std::filesystem::path root_, start_;
   std::vector<Part> parts_;
@@ -108,7 +118,7 @@ inline Generator<TreeEntry> Tree::walk_(std::filesystem::path const dir,
   auto const& part = parts_[i];
   auto const last = i + 1 == parts_.size();
 
-  std::vector<std::string> names;  // this directory's matches, the only list held
+  std::vector<std::string> names;  // this directory's matches, held while this level is walked
   if (!part.regex)
     names.push_back(part.name);
   else {
@@ -118,6 +128,7 @@ inline Generator<TreeEntry> Tree::walk_(std::filesystem::path const dir,
       auto name = it->path().filename().string();
       if (std::regex_match(name, *part.regex)) names.push_back(std::move(name));
     }
+    check(ec, dir);
     std::sort(names.begin(), names.end());
   }
 
@@ -125,6 +136,7 @@ inline Generator<TreeEntry> Tree::walk_(std::filesystem::path const dir,
     auto const path = dir / name;
     std::error_code ec;
     auto const status = std::filesystem::status(root_ / path, ec);
+    check(ec, path);
     if (std::filesystem::is_directory(status)) {
       if (last)
         co_yield TreeEntry{TreeEntry::Kind::dir, path};
