@@ -1,0 +1,140 @@
+/**
+Copyright (c) 2026, Philip Deegan.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Philip Deegan nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+#ifndef MKN_KUL_TREE_HPP_
+#define MKN_KUL_TREE_HPP_
+
+// Tree: what a path pattern names under a root, walked a directory at a time and yielded as found
+//  (Generator: nothing kept but the directory being looked at); see doc/mkn/kul/tree.md
+
+#include "mkn/kul/generator.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <regex>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+#include <coroutine>
+
+namespace mkn::kul {
+
+struct TreeEntry {
+  enum class Kind : std::uint8_t { file, dir };
+
+  Kind kind;
+  std::filesystem::path path;  // as the pattern writes it: relative to the root if it is
+};
+
+class Tree {
+ public:
+  // parts split on '/': one without ( ) a name, one with ( ) a regex matching a whole name
+  explicit Tree(std::string_view pattern,
+                std::filesystem::path root = std::filesystem::current_path())
+      : root_{std::move(root)} {
+    start_ = std::filesystem::path{pattern}.root_path();  // absolute: "/", "C:/", else empty
+    pattern.remove_prefix((std::min)(start_.string().size(), pattern.size()));
+    for (std::size_t from = 0; from <= pattern.size();) {
+      auto const to = (std::min)(pattern.find('/', from), pattern.size());
+      auto const part = pattern.substr(from, to - from);
+      from = to + 1;
+      if (part.empty() || part == ".") continue;
+      auto const regex =
+          part.find('(') != std::string_view::npos && part.find(')') != std::string_view::npos;
+      parts_.push_back(
+          {std::string{part},
+           regex ? std::optional<std::regex>{std::regex{std::string{part}}} : std::nullopt});
+    }
+  }
+
+  // every match, each directory's sorted: all parts but the last name directories, the last files
+  //  and directories; nothing below the pattern's depth. A named tree is walked in place (it must
+  //  outlive the walk), a temporary one is moved into it: for (auto& e : Tree{"x/(.*)"}.walk())
+  [[nodiscard]] Generator<TreeEntry> walk() const& { return walk_(start_, 0); }
+  [[nodiscard]] Generator<TreeEntry> walk() && {
+    return [](Tree const self) -> Generator<TreeEntry> {
+      for (auto const& entry : self.walk_(self.start_, 0)) co_yield entry;
+    }(std::move(*this));
+  }
+
+ private:
+  struct Part {
+    std::string name;
+    std::optional<std::regex> regex;
+  };
+
+  [[nodiscard]] Generator<TreeEntry> walk_(std::filesystem::path const dir,
+                                           std::size_t const i) const;
+
+  std::filesystem::path root_, start_;
+  std::vector<Part> parts_;
+};
+
+inline Generator<TreeEntry> Tree::walk_(std::filesystem::path const dir,
+                                        std::size_t const i) const {
+  if (i == parts_.size()) co_return;
+  auto const& part = parts_[i];
+  auto const last = i + 1 == parts_.size();
+
+  std::vector<std::string> names;  // this directory's matches, the only list held
+  if (!part.regex)
+    names.push_back(part.name);
+  else {
+    std::error_code ec;
+    for (auto it = std::filesystem::directory_iterator{root_ / dir, ec};
+         !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
+      auto name = it->path().filename().string();
+      if (std::regex_match(name, *part.regex)) names.push_back(std::move(name));
+    }
+    std::sort(names.begin(), names.end());
+  }
+
+  for (auto const& name : names) {
+    auto const path = dir / name;
+    std::error_code ec;
+    auto const status = std::filesystem::status(root_ / path, ec);
+    if (std::filesystem::is_directory(status)) {
+      if (last)
+        co_yield TreeEntry{TreeEntry::Kind::dir, path};
+      else
+        for (auto const& entry : walk_(path, i + 1)) co_yield entry;
+    } else if (last && std::filesystem::exists(status))
+      co_yield TreeEntry{TreeEntry::Kind::file, path};
+  }
+}
+
+}  // namespace mkn::kul
+
+#endif /* MKN_KUL_TREE_HPP_ */

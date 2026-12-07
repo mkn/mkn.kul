@@ -1,0 +1,50 @@
+# `mkn/kul/tree.hpp` — Path Patterns
+
+**Namespace:** `mkn::kul`
+
+## class `Tree`
+
+What a path pattern names under a root, walked a directory at a time and yielded as it is found
+([Generator](generator.md)): nothing is kept but the directory being looked at.
+
+```cpp
+struct TreeEntry {
+  enum class Kind : std::uint8_t { file, dir };
+  Kind kind;
+  std::filesystem::path path;  // as the pattern writes it: relative to the root if it is
+};
+
+class Tree {
+ public:
+  explicit Tree(std::string_view pattern,
+                std::filesystem::path root = std::filesystem::current_path());
+  Generator<TreeEntry> walk() const&;  // the tree must outlive the walk
+  Generator<TreeEntry> walk() &&;      // a temporary tree is moved into the walk
+};
+```
+
+The pattern's parts, split on `/`, are one directory level each:
+
+- a part without `( )` is a name: it matches itself, if it exists;
+- a part with `( )` is a regex (ECMAScript) matching a whole name at its level, so it can't hold a
+  `/`.
+
+Every part but the last names directories; the last names files and directories, each yielded with
+its kind. Nothing below the pattern's depth is matched: depth is written, one part a level. Each
+directory's matches are yielded sorted. An absolute pattern (`/x`, `C:/x`) ignores the root; `.`
+parts are dropped.
+
+```cpp
+// tst/a/test_x.cpp tst/a/other.cpp tst/b/test_y.cpp tst/b/deep/test_z.cpp
+for (auto const& e : mkn::kul::Tree{"tst/(\\w+)/test_(\\w+).cpp"}.walk())
+  if (e.kind == mkn::kul::TreeEntry::Kind::file) std::cout << e.path << "\n";
+// tst/a/test_x.cpp
+// tst/b/test_y.cpp
+```
+
+| pattern | yields |
+|---|---|
+| `tst/a/test_x.cpp` | the file, if it exists |
+| `tst/(\w+)` | `tst/a`, `tst/b` (directories) |
+| `tst/b/(.*)` | `tst/b/deep` (a directory), `tst/b/test_y.cpp` |
+| `tst/(.*)/(.*)/(.*)` | `tst/b/deep/test_z.cpp` |
