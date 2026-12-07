@@ -50,7 +50,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <vector>
 #include <coroutine>
 
-namespace mkn::kul {
+namespace mkn::kul::fsys {
 
 struct TreeEntry {
   enum class Kind : std::uint8_t { file, dir };
@@ -147,6 +147,6 @@ inline Generator<TreeEntry> Tree::walk_(std::filesystem::path const dir,
   }
 }
 
-}  // namespace mkn::kul
+}  // namespace mkn::kul::fsys
 
 #endif /* MKN_KUL_TREE_HPP_ */

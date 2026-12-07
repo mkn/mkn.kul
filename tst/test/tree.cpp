@@ -33,8 +33,8 @@ class TreeTest : public ::testing::Test {
   // each match as "f path" or "d path", in the order yielded
   [[nodiscard]] std::vector<std::string> walk(std::string const& pattern) const {
     std::vector<std::string> seen;
-    for (auto const& entry : mkn::kul::Tree{pattern, root}.walk())
-      seen.push_back((entry.kind == mkn::kul::TreeEntry::Kind::file ? "f " : "d ") +
+    for (auto const& entry : mkn::kul::fsys::Tree{pattern, root}.walk())
+      seen.push_back((entry.kind == mkn::kul::fsys::TreeEntry::Kind::file ? "f " : "d ") +
                      entry.path.generic_string());
     return seen;
   }
@@ -79,7 +79,7 @@ TEST_F(TreeTest, anAbsolutePatternIgnoresTheRoot) {
 }
 
 TEST_F(TreeTest, aNamedTreeWalksInPlaceAndAgain) {
-  mkn::kul::Tree const tree{"(\\w+)/test_(\\w+).cpp", root};
+  mkn::kul::fsys::Tree const tree{"(\\w+)/test_(\\w+).cpp", root};
   for (int pass = 0; pass < 2; ++pass) {  // each walk() a fresh pass
     std::vector<std::string> seen;
     for (auto const& entry : tree.walk()) seen.push_back(entry.path.generic_string());
@@ -88,7 +88,9 @@ TEST_F(TreeTest, aNamedTreeWalksInPlaceAndAgain) {
 }
 
 TEST_F(TreeTest, aConstTemporaryIsCopiedIntoTheWalk) {
-  auto const make = [&]() -> mkn::kul::Tree const { return mkn::kul::Tree{"b/(.*)", root}; };
+  auto const make = [&]() -> mkn::kul::fsys::Tree const {
+    return mkn::kul::fsys::Tree{"b/(.*)", root};
+  };
   auto walk = make().walk();  // the tree is gone: the walk holds its own
   std::vector<std::string> seen;
   for (auto const& entry : walk) seen.push_back(entry.path.generic_string());

@@ -1,6 +1,6 @@
 # `mkn/kul/tree.hpp` — Path Patterns
 
-**Namespace:** `mkn::kul`
+**Namespace:** `mkn::kul::fsys`
 
 ## class `Tree`
 
@@ -43,8 +43,8 @@ walk, so an empty walk always means nothing matched.
 
 ```cpp
 // tst/a/test_x.cpp tst/a/other.cpp tst/b/test_y.cpp tst/b/deep/test_z.cpp
-for (auto const& e : mkn::kul::Tree{"tst/(\\w+)/test_(\\w+).cpp"}.walk())
-  if (e.kind == mkn::kul::TreeEntry::Kind::file) std::cout << e.path << "\n";
+for (auto const& e : mkn::kul::fsys::Tree{"tst/(\\w+)/test_(\\w+).cpp"}.walk())
+  if (e.kind == mkn::kul::fsys::TreeEntry::Kind::file) std::cout << e.path << "\n";
 // tst/a/test_x.cpp
 // tst/b/test_y.cpp
 ```
