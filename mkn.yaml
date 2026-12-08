@@ -35,6 +35,7 @@ profile:
 - name: test_bon
   parent: _test
   main: tst/test_yaml/bon.cpp
+  src: tst/test_yaml/dao.cpp
   dep: parse.yaml#${parse.yaml.version}
 
 - name: bench

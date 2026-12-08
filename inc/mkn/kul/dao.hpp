@@ -35,22 +35,37 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  (stored, queued, sent), ref / crt are views of one for a call (a parameter only, never kept).
 //  Members of 8 bytes or less that are trivially copyable are values in every mode.
 
+#include "mkn/kul/except.hpp"
+
+#include <charconv>
+#include <concepts>
 #include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <limits>
+#include <optional>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace mkn::kul::dao {
 
 enum class Mode { val, ref, crt };
+// written: values as written, a typed one kept as text<T> until resolved (properties); resolved:
+//  the values themselves, what is encoded (bon, CBOR) and used
+enum class Stage { resolved, written };
 
 struct Spec {
   Mode mode = Mode::val;
+  Stage stage = Stage::resolved;
 };
 
-inline constexpr Spec val{}, ref{.mode = Mode::ref}, crt{.mode = Mode::crt};
+inline constexpr Spec val{}, ref{.mode = Mode::ref}, crt{.mode = Mode::crt},
+    written{.stage = Stage::written};
 
 template <typename T>
 concept Small = std::is_trivially_copyable_v<T> and sizeof(T) <= 8;
@@ -67,11 +82,67 @@ using list = of<S, std::conditional_t<std::is_same_v<T, char>, std::string, std:
 template <Spec S>
 using string = list<S, char>;
 
-// a member's name and a reference to it
+class Exception : public mkn::kul::Exception {
+ public:
+  Exception(char const* f, std::uint16_t const& l, std::string const& s)
+      : mkn::kul::Exception(f, l, s) {}
+};
+
+// enum <-> name, specialised per enum: `static constexpr char const* of[]`, index = value
+template <typename E>
+struct names;  // IWYU pragma: keep (specialised by users)
+
+// t from s, the text of a value: YAML's scalars, bon's values, a resolved property
+void parse(std::string const& s, std::string& t, std::string const& where);
+void parse(std::string const& s, bool& t, std::string const& where);
 template <typename T>
+  requires(std::is_integral_v<T> and not std::is_same_v<T, bool>)
+void parse(std::string const& s, T& t, std::string const& where);
+template <std::floating_point T>
+void parse(std::string const& s, T& t, std::string const& where);
+template <typename E>
+  requires std::is_enum_v<E>
+void parse(std::string const& s, E& t, std::string const& where);
+
+template <typename T>
+concept Parsed = requires(std::string const& s, T& t) { parse(s, t, s); };
+
+// a value as written and the type it is: parsed where it is read, so errors come then, unless
+//  it uses ${...}: then the caller resolves it first (get), the error still naming where
+template <Parsed T>
+struct text {
+  std::string raw{}, where{};
+  std::optional<T> value{};  // parsed at read: raw has no ${
+
+  T get(auto const& resolve) const;  // value, else raw resolved by resolve(raw) and parsed
+};
+
+// T for S: text<T> as written, else of<S, T>
+template <Spec S, typename T>
+using typed = std::conditional_t<S.stage == Stage::written, text<T>, of<S, T>>;
+
+// a typed member's default in either stage: `dao::typed<S, double> atol = dao::initial<S>(1e-13);`
+template <Spec S, typename T>
+  requires(S.stage == Stage::written)
+constexpr auto initial(T const value) -> typed<S, T>;
+template <Spec S, typename T>
+  requires(S.stage == Stage::resolved)
+constexpr auto initial(T const value) -> typed<S, T>;
+
+// whether a member's key may be missing where a DAO is read
+enum class Need { optional, required };
+inline constexpr Need optional = Need::optional, required = Need::required;
+
+struct NoCheck {};
+
+// a member's name, a reference to it, whether it must be given and a check of its value where
+//  it is read (check(value, where) throws)
+template <typename T, typename Check = NoCheck>
 struct kv {
   char const* name;
   T& value;
+  Need need = Need::optional;
+  Check check{};
 };
 
 // a DAO: `static auto fields(auto& self)` returns its members as kv in order (its one member
@@ -88,13 +159,164 @@ concept Moded = Dao<T> and requires { typename T::template with<val>; };
 template <Spec O>
 auto as(Moded auto& dao);
 
+// a written dao resolved: each text<T> by get(resolve), nested DAOs, lists, optionals, variants
+//  and entries in turn, the rest copied
+template <Spec O = val>
+auto resolve(Moded auto const& dao, auto const& resolve);
+
 }  // namespace mkn::kul::dao
+
+namespace mkn::kul::dao::detail {
+
+template <typename T>
+void settle(T const& from, T& to, auto const& resolve);
+template <typename T>
+void settle(text<T> const& from, T& to, auto const& resolve);
+template <typename A, typename B>
+void settle(std::optional<A> const& from, std::optional<B>& to, auto const& resolve);
+template <typename A, typename B>
+  requires(not std::is_same_v<A, B>)
+void settle(std::vector<A> const& from, std::vector<B>& to, auto const& resolve);
+template <typename A, typename B>
+  requires(not std::is_same_v<A, B>)
+void settle(std::pair<std::string, A> const& from, std::pair<std::string, B>& to,
+            auto const& resolve);
+template <typename... As, typename... Bs>
+  requires(not std::is_same_v<std::variant<As...>, std::variant<Bs...>>)
+void settle(std::variant<As...> const& from, std::variant<Bs...>& to, auto const& resolve);
+template <Moded A, Moded B>
+  requires(not std::is_same_v<A, B>)
+void settle(A const& from, B& to, auto const& resolve);
+
+}  // namespace mkn::kul::dao::detail
 
 template <mkn::kul::dao::Spec O>
 auto mkn::kul::dao::as(Moded auto& dao) {
   using With = typename std::remove_cvref_t<decltype(dao)>::template with<O>;
   return std::apply([](auto&&... f) { return With{f.value...}; },
                     std::remove_cvref_t<decltype(dao)>::fields(dao));
+}
+
+template <mkn::kul::dao::Spec O>
+auto mkn::kul::dao::resolve(Moded auto const& dao, auto const& resolve) {
+  typename std::remove_cvref_t<decltype(dao)>::template with<O> out{};
+  detail::settle(dao, out, resolve);
+  return out;
+}
+
+template <mkn::kul::dao::Spec S, typename T>
+  requires(S.stage == mkn::kul::dao::Stage::written)
+constexpr auto mkn::kul::dao::initial(T const value) -> typed<S, T> {
+  return text<T>{.value = value};
+}
+
+template <mkn::kul::dao::Spec S, typename T>
+  requires(S.stage == mkn::kul::dao::Stage::resolved)
+constexpr auto mkn::kul::dao::initial(T const value) -> typed<S, T> {
+  return value;
+}
+
+inline void mkn::kul::dao::parse(std::string const& s, std::string& t, std::string const&) {
+  t = s;
+}
+
+inline void mkn::kul::dao::parse(std::string const& s, bool& t, std::string const& where) {
+  if (s != "true" and s != "false") KEXCEPT(Exception, where + ": true or false, not " + s);
+  t = s == "true";
+}
+
+template <typename T>
+  requires(std::is_integral_v<T> and not std::is_same_v<T, bool>)
+void mkn::kul::dao::parse(std::string const& s, T& t, std::string const& where) {
+  auto const [end, ec] = std::from_chars(s.data(), s.data() + s.size(), t);
+  if (ec != std::errc{} or end != s.data() + s.size())
+    KEXCEPT(Exception, where + ": not a number in range: " + s);
+}
+
+template <std::floating_point T>
+void mkn::kul::dao::parse(std::string const& s, T& t, std::string const& where) {
+  // YAML 1.2's core schema spells infinity and NaN .inf, -.inf, .nan
+  if (s == ".inf" or s == "+.inf" or s == ".Inf" or s == ".INF")
+    return void(t = std::numeric_limits<T>::infinity());
+  if (s == "-.inf" or s == "-.Inf" or s == "-.INF")
+    return void(t = -std::numeric_limits<T>::infinity());
+  if (s == ".nan" or s == ".NaN" or s == ".NAN")
+    return void(t = std::numeric_limits<T>::quiet_NaN());
+  auto const* const begin = s.data() + (s.starts_with('+') ? 1 : 0);  // from_chars takes no '+'
+  auto const [end, ec] = std::from_chars(begin, s.data() + s.size(), t);
+  if (ec != std::errc{} or end != s.data() + s.size() or s.empty())
+    KEXCEPT(Exception, where + ": not a number in range: " + s);
+}
+
+template <typename E>
+  requires std::is_enum_v<E>
+void mkn::kul::dao::parse(std::string const& s, E& t, std::string const& where) {
+  std::string valid;
+  for (std::size_t i = 0; i < std::size(names<E>::of); ++i) {
+    if (s == names<E>::of[i]) return void(t = static_cast<E>(i));
+    valid += std::string{i ? ", " : ""} + names<E>::of[i];
+  }
+  KEXCEPT(Exception, where + ": " + s + " is not one of " + valid);
+}
+
+template <mkn::kul::dao::Parsed T>
+auto mkn::kul::dao::text<T>::get(auto const& resolve) const -> T {
+  if (value) return *value;
+  T t{};
+  parse(resolve(raw), t, where);
+  return t;
+}
+
+template <typename T>
+void mkn::kul::dao::detail::settle(T const& from, T& to, auto const&) {
+  to = from;
+}
+
+template <typename T>
+void mkn::kul::dao::detail::settle(text<T> const& from, T& to, auto const& resolve) {
+  to = from.get(resolve);
+}
+
+template <typename A, typename B>
+void mkn::kul::dao::detail::settle(std::optional<A> const& from, std::optional<B>& to,
+                                   auto const& resolve) {
+  if (from) settle(*from, to.emplace(), resolve);
+}
+
+template <typename A, typename B>
+  requires(not std::is_same_v<A, B>)
+void mkn::kul::dao::detail::settle(std::vector<A> const& from, std::vector<B>& to,
+                                   auto const& resolve) {
+  to.clear();
+  for (auto const& f : from) settle(f, to.emplace_back(), resolve);
+}
+
+template <typename A, typename B>
+  requires(not std::is_same_v<A, B>)
+void mkn::kul::dao::detail::settle(std::pair<std::string, A> const& from,
+                                   std::pair<std::string, B>& to, auto const& resolve) {
+  to.first = from.first;
+  settle(from.second, to.second, resolve);
+}
+
+template <typename... As, typename... Bs>
+  requires(not std::is_same_v<std::variant<As...>, std::variant<Bs...>>)
+void mkn::kul::dao::detail::settle(std::variant<As...> const& from, std::variant<Bs...>& to,
+                                   auto const& resolve) {
+  [&]<std::size_t... I>(std::index_sequence<I...>) {
+    ((from.index() == I ? settle(std::get<I>(from), to.template emplace<I>(), resolve) : void()),
+     ...);
+  }(std::index_sequence_for<As...>{});
+}
+
+template <mkn::kul::dao::Moded A, mkn::kul::dao::Moded B>
+  requires(not std::is_same_v<A, B>)
+void mkn::kul::dao::detail::settle(A const& from, B& to, auto const& resolve) {
+  auto const src = A::fields(from);
+  auto dst = B::fields(to);
+  [&]<std::size_t... I>(std::index_sequence<I...>) {
+    (settle(std::get<I>(src).value, std::get<I>(dst).value, resolve), ...);
+  }(std::make_index_sequence<std::tuple_size_v<decltype(src)>>{});
 }
 
 // fn(Dao const&) also callable as fn(args...), for templates where `{args...}` can't be deduced:

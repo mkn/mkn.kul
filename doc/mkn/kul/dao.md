@@ -72,3 +72,49 @@ For a function template, where `{args...}` cannot be deduced: `MKN_KUL_DAO_FN(sp
 - `Dao` may be a template name, its arguments deduced from the braces (C++20 aggregate deduction):
   it cannot be parenthesised in the macro.
 - The overload is not used when the first argument already is a `Dao`.
+
+## Reading: `mkn/kul/dao/yaml.hpp`
+
+`fields()` is the schema: `dao::read<D>(node, where)` checks and converts in one pass. Unknown and
+duplicate keys, a missing `dao::required` one, the wrong shape and a failed check are errors naming
+where (`mkn.yaml:profile[0].env[0].value: required`).
+
+```cpp
+dao::kv{"name", self.name, dao::required}            // must be given
+dao::kv{"if_arg", self.if_arg, dao::optional, check} // check(value, where) throws
+static void check(D const&, std::string const& where); // across fields, after them
+```
+
+| Member | Reads |
+|---|---|
+| `std::string` | a scalar |
+| `bool`, integers, floats | `true` / `false`; range checked (floats: also `.inf`, `.nan`) |
+| enums | a name in `dao::names<E>` (`static constexpr char const* of[]`) |
+| `std::vector<T>` | a sequence; for strings a scalar is its lines too |
+| `std::optional<T>` | `T` when given; a member initializer is the default when missing |
+| a DAO | a map |
+| `dao::entries<T>` | a map of any keys, in order |
+| `std::variant<Ts...>` | the first alternative the node's shape fits |
+| `dao::text<T>` | a scalar as written: parsed now, unless it uses `${...}` |
+
+`dao::parse(s, t, where)` converts text to each of those values: YAML's scalars, bon's values and
+resolved properties alike.
+
+## Stages: as written, resolved
+
+```cpp
+template <dao::Spec S = dao::val>
+struct Job {
+  template <dao::Spec O> using with = Job<O>;
+  dao::typed<S, unsigned short> jobs = dao::initial<S, unsigned short>(1);
+  ...
+};
+auto const written = dao::read<Job<dao::written>>(node, "job.yaml");  // jobs: ${n} kept
+Job<> const job = dao::resolve(written, resolver);                      // jobs: an integer
+```
+
+`dao::typed<S, T>` is `text<T>` in `dao::written`, `T` resolved: a file is read as written (its
+properties resolve in its own context), the resolved DAO is what is used and encoded (bon, CBOR),
+with its types. `dao::resolve` walks both DAOs' fields: each `text<T>` by `get(resolver)`, nested
+DAOs, lists, optionals, entries and variants in turn, the rest copied. `dao::initial<S>(v)` is a
+default in either stage. In YAML's flow style (`{n: ${x}}`) a property is quoted.
