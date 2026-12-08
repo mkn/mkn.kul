@@ -47,6 +47,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <charconv>
 #include <coroutine>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -121,7 +122,7 @@ std::vector<T> operator|(Generator<T> values, Unique);
 namespace mkn::kul::yaml::detail {
 
 struct Segment {
-  enum class Kind { key, any, index, filter } kind = Kind::key;
+  enum class Kind : std::uint8_t { key, any, index, filter } kind = Kind::key;
   std::string key{}, value{};
   std::size_t index = 0;
 };

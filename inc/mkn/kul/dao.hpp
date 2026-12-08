@@ -54,10 +54,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 namespace mkn::kul::dao {
 
-enum class Mode { val, ref, crt };
+enum class Mode : std::uint8_t { val, ref, crt };
 // written: values as written, a typed one kept as text<T> until resolved (properties); resolved:
 //  the values themselves, what is encoded (bon, CBOR) and used
-enum class Stage { resolved, written };
+enum class Stage : std::uint8_t { resolved, written };
 
 struct Spec {
   Mode mode = Mode::val;
@@ -132,7 +132,7 @@ template <Spec S, typename T>
 constexpr auto initial(T const value) -> typed<S, T>;  // a view refers to its value's: none
 
 // whether a member's key may be missing where a DAO is read
-enum class Need { optional, required };
+enum class Need : std::uint8_t { optional, required };
 inline constexpr Need optional = Need::optional, required = Need::required;
 
 struct NoCheck {};
