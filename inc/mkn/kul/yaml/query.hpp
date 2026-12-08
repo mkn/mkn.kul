@@ -64,13 +64,15 @@ struct Found {
   Origin origin{};
 };
 
-// the maps of seq linked from the one named start: link(map) names the next, empty at the end.
-//  Throws Exception for a name not in seq and for a cycle
-Generator<YAML::Node> chain(YAML::Node const seq, std::string const start,
-                            std::string const name_key,
+// the maps of nodes linked from the one named start: link(map) names the next, empty at the end.
+//  nodes: a YAML sequence or any range of nodes (e.g. a file's root and its profiles). Throws
+//  Exception for a name not in nodes and for a cycle
+template <typename Nodes>
+Generator<YAML::Node> chain(Nodes const nodes, std::string const start, std::string const name_key,
                             std::function<std::string(YAML::Node const&)> const link);
 // link: the scalar of link_key, if any
-Generator<YAML::Node> chain(YAML::Node const seq, std::string const start,
+template <typename Nodes>
+Generator<YAML::Node> chain(Nodes const nodes, std::string const start,
                             std::string const name_key = "name",
                             std::string const link_key = "parent");
 
@@ -133,15 +135,15 @@ auto const& unique_key(T const& t);
 
 }  // namespace mkn::kul::yaml::detail
 
-inline auto mkn::kul::yaml::chain(YAML::Node const seq, std::string const start,
-                                  std::string const name_key,
-                                  std::function<std::string(YAML::Node const&)> const link)
+template <typename Nodes>
+auto mkn::kul::yaml::chain(Nodes const nodes, std::string const start, std::string const name_key,
+                           std::function<std::string(YAML::Node const&)> const link)
     -> Generator<YAML::Node> {
   std::unordered_set<std::string> seen;
   for (auto name = start; !name.empty();) {
     if (!seen.insert(name).second) KEXCEPT(Exception, "yaml chain: cycle at " + name);
     std::optional<YAML::Node> found;
-    for (auto const& n : seq)
+    for (auto const& n : nodes)
       if (n.IsMap() && n[name_key] && n[name_key].Scalar() == name) {
         found.emplace(n);  // emplace, never assign: a Node's operator= writes into the tree
         break;
@@ -152,10 +154,10 @@ inline auto mkn::kul::yaml::chain(YAML::Node const seq, std::string const start,
   }
 }
 
-inline auto mkn::kul::yaml::chain(YAML::Node const seq, std::string const start,
-                                  std::string const name_key, std::string const link_key)
-    -> Generator<YAML::Node> {
-  return chain(seq, start, name_key, [link_key](YAML::Node const& n) {
+template <typename Nodes>
+auto mkn::kul::yaml::chain(Nodes const nodes, std::string const start, std::string const name_key,
+                           std::string const link_key) -> Generator<YAML::Node> {
+  return chain(nodes, start, name_key, [link_key](YAML::Node const& n) {
     return n[link_key] ? n[link_key].Scalar() : std::string{};
   });
 }

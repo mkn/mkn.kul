@@ -60,6 +60,18 @@ TEST(YamlQuery, chainFollowsLinks) {
   EXPECT_TRUE(names(yaml::chain(doc["profile"], "")).empty());
 }
 
+TEST(YamlQuery, chainOverNodes) {  // e.g. a file's root and its profiles
+  std::vector<YAML::Node> nodes{doc};
+  for (auto const& n : doc["profile"]) nodes.push_back(n);
+  auto const link = [](YAML::Node const& n) {
+    return n["name"].Scalar() == "proj" ? std::string{"test"}
+           : n["parent"]                ? n["parent"].Scalar()
+                                        : std::string{};
+  };
+  EXPECT_EQ(names(yaml::chain(nodes, "proj", "name", link)),
+            (std::vector<std::string>{"proj", "test", "lib", "base"}));
+}
+
 TEST(YamlQuery, chainThrowsOnCycleAndMissing) {
   EXPECT_THROW(names(yaml::chain(doc["profile"], "loop_a")), yaml::Exception);
   EXPECT_THROW(names(yaml::chain(doc["profile"], "lost")), yaml::Exception);

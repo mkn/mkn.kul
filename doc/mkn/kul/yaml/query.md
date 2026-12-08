@@ -12,10 +12,11 @@ out of `yaml.hpp`.
 template <typename Origin = std::monostate, typename Value = YAML::Node>
 struct Found { Value value; Origin origin{}; };
 
-// the maps of seq linked from the one named start; throws Exception on a cycle or a missing name
-Generator<YAML::Node> chain(YAML::Node seq, std::string start, std::string name_key,
+// the maps of nodes (a YAML sequence or any range of nodes) linked from the one named start;
+//  throws Exception on a cycle or a missing name
+Generator<YAML::Node> chain(Nodes nodes, std::string start, std::string name_key,
                             std::function<std::string(YAML::Node const&)> link);
-Generator<YAML::Node> chain(YAML::Node seq, std::string start,
+Generator<YAML::Node> chain(Nodes nodes, std::string start,
                             std::string name_key = "name", std::string link_key = "parent");
 
 // the nodes a path names under root
