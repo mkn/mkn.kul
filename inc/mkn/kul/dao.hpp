@@ -75,21 +75,23 @@ struct kv {
 };
 
 // a DAO: `static auto fields(auto& self)` returns its members as kv in order (its one member
-//  list), `template <Spec O> using with` names it in another mode
+//  list). Members need not follow the mode: a fixed type (std::string, std::string const&) is
+//  that type in every mode
 template <typename T>
-concept Dao = requires(T& t) {
-  T::fields(t);
-  typename T::template with<val>;
-};
+concept Dao = requires(T& t) { T::fields(t); };
+
+// a DAO in modes: `template <Spec O> using with` names it in another mode
+template <typename T>
+concept Moded = Dao<T> and requires { typename T::template with<val>; };
 
 // dao in mode O: val copies, ref / crt refer to dao's members (a const dao gives no ref)
 template <Spec O>
-auto as(Dao auto& dao);
+auto as(Moded auto& dao);
 
 }  // namespace mkn::kul::dao
 
 template <mkn::kul::dao::Spec O>
-auto mkn::kul::dao::as(Dao auto& dao) {
+auto mkn::kul::dao::as(Moded auto& dao) {
   using With = typename std::remove_cvref_t<decltype(dao)>::template with<O>;
   return std::apply([](auto&&... f) { return With{f.value...}; },
                     std::remove_cvref_t<decltype(dao)>::fields(dao));

@@ -20,8 +20,9 @@ template <Spec S, typename T> using list;    // of<S, std::vector<T>>, std::stri
 template <Spec S> using string = list<S, char>;
 
 template <typename T> struct kv { char const* name; T& value; };
-template <typename T> concept Dao;           // T::fields(t), T::with<val>
-template <Spec O> auto as(Dao auto& dao);    // dao in mode O
+template <typename T> concept Dao;           // T::fields(t)
+template <typename T> concept Moded;         // a Dao with T::with<val>
+template <Spec O> auto as(Moded auto& dao);  // dao in mode O
 ```
 
 ## Defining one
@@ -53,6 +54,9 @@ auto CompileDAO<S>::fields(auto& self) {
 ```
 
 `fields` lists the members in order, with their names: `as` builds the DAO in another mode from it.
+Members need not follow the mode: one declared `std::string` is owned in every mode, one declared
+`std::string const&` is a reference in every mode. A DAO without modes (no `with`) is still a
+`Dao`.
 A function takes the view, `void compile(CompileDAO_crt dao)`, and is called with a value
 (`compile(job)`), positional braces (`compile({c, in, args})`) or designated ones. A non const value
 also converts to `dao::ref`, a const one does not compile. A view converts to `dao::val` as an

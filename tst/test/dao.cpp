@@ -22,7 +22,35 @@ static_assert(std::is_same_v<decltype(CompileDAO<dao::ref>::args), std::vector<s
 static_assert(std::is_same_v<decltype(CompileDAO_crt::mode), Mode>);  // small: a value
 static_assert(std::is_same_v<dao::string<dao::val>, std::string>);
 static_assert(std::is_same_v<dao::list<dao::crt, int>, std::vector<int> const&>);
-static_assert(dao::Dao<CompileDAO<>> and dao::Dao<CompileDAO_crt>);
+static_assert(dao::Moded<CompileDAO<>> and dao::Moded<CompileDAO_crt>);
+
+// members may ignore the mode, and a DAO need not have modes
+template <dao::Spec S = dao::val>
+struct Fixed {
+  template <dao::Spec O>
+  using with = Fixed<O>;
+
+  std::string const& name;  // a reference in every mode
+  std::string tag = {};     // owned in every mode
+  dao::string<S> in = {};
+
+  static auto fields(auto& self) {
+    return std::tuple{dao::kv{"name", self.name}, dao::kv{"tag", self.tag}, dao::kv{"in", self.in}};
+  }
+  template <dao::Spec O>
+    requires(O.mode != dao::Mode::ref)
+  operator Fixed<O>() const {
+    return dao::as<O>(*this);
+  }
+};
+static_assert(std::is_same_v<decltype(Fixed<>::name), std::string const&>);
+static_assert(std::is_same_v<decltype(Fixed<dao::crt>::tag), std::string>);
+
+struct Plain {
+  std::string const& name;
+  static auto fields(auto& self) { return std::tuple{dao::kv{"name", self.name}}; }
+};
+static_assert(dao::Dao<Plain> and not dao::Moded<Plain>);
 
 std::string describe(CompileDAO_crt const dao) {
   std::string s = dao.compiler + " " + dao.in + " -o " + dao.out;
@@ -62,6 +90,15 @@ TEST(Dao, viewCopiesToValue) {
   EXPECT_EQ(job.mode, Mode::SHAR);
   EXPECT_TRUE(job.dryRun);
   EXPECT_NE(&job.args, &args);  // owned
+}
+
+TEST(Dao, fixedMembers) {
+  std::string const name = "lib";
+  Fixed<> const f{name, "t", "a.cpp"};
+  Fixed<dao::crt> const v = f;
+  EXPECT_EQ(&v.name, &name);
+  EXPECT_EQ(&v.in, &f.in);
+  EXPECT_EQ(v.tag, "t");
 }
 
 namespace {
