@@ -29,6 +29,9 @@ Generator<YAML::Node> query(YAML::Node root, std::string path);
 | `Extract{key}` | nodes or `Found` | `Found` of each value's `key`, where it has one |
 | `Lines{}` | `Found` | `Found<O, std::string>`: a scalar's lines, a sequence's scalars' lines |
 | `Args{}` | `Found<O, std::string>` | each split as command line arguments (`cli::asArgs`) |
+| `Entries{}` | `Found` | `Found<O, Entry>`: a map's entries (`key`, `value`), in order |
+| `When{pred}` | `Found<O, Entry>` | the entries whose `pred(key)` is true, e.g. those for this build |
+| `Values{}` | `Found<O, Entry>` | `Found` of the entries' values |
 | `First{}` | any | `std::optional`: the first value, the walk stops there |
 | `Collect{}` | any | `std::vector` of every value |
 | `Unique{}` | any | `std::vector`, each value once in order (a `Found` by its value) |

@@ -94,6 +94,16 @@ struct Extract {  // each value's key, where it has one
 };
 struct Lines {};  // a scalar's lines, a sequence's scalars' lines: as strings
 struct Args {};   // strings split as command line arguments (cli::asArgs)
+struct Entry {    // a map's key and its value
+  std::string key;
+  YAML::Node value;
+};
+struct Entries {};  // a map's entries, in order
+template <typename Pred>
+struct When {  // the entries whose key pred(key) takes, e.g. those for this build
+  Pred pred;
+};
+struct Values {};  // the entries' values
 
 // sinks
 struct First {};    // the first value, if any: the walk stops there
@@ -109,6 +119,12 @@ template <typename Origin>
 Generator<Found<Origin, std::string>> operator|(Generator<Found<Origin>> found, Lines);
 template <typename Origin>
 Generator<Found<Origin, std::string>> operator|(Generator<Found<Origin, std::string>> found, Args);
+template <typename Origin>
+Generator<Found<Origin, Entry>> operator|(Generator<Found<Origin>> found, Entries);
+template <typename Origin, typename Pred>
+Generator<Found<Origin, Entry>> operator|(Generator<Found<Origin, Entry>> entries, When<Pred> when);
+template <typename Origin>
+Generator<Found<Origin>> operator|(Generator<Found<Origin, Entry>> entries, Values);
 
 template <typename T>
 std::optional<T> operator|(Generator<T> values, First);
@@ -211,6 +227,28 @@ auto mkn::kul::yaml::operator|(Generator<Found<Origin, std::string>> found, Args
     -> Generator<Found<Origin, std::string>> {
   for (auto const& f : found)
     for (auto const& a : cli::asArgs(f.value)) co_yield Found<Origin, std::string>{a, f.origin};
+}
+
+template <typename Origin>
+auto mkn::kul::yaml::operator|(Generator<Found<Origin>> found, Entries)
+    -> Generator<Found<Origin, Entry>> {
+  for (auto const& f : found)
+    if (f.value.IsMap())
+      for (auto const& kv : f.value)
+        co_yield Found<Origin, Entry>{Entry{kv.first.Scalar(), kv.second}, f.origin};
+}
+
+template <typename Origin, typename Pred>
+auto mkn::kul::yaml::operator|(Generator<Found<Origin, Entry>> entries, When<Pred> const when)
+    -> Generator<Found<Origin, Entry>> {
+  for (auto const& e : entries)
+    if (when.pred(e.value.key)) co_yield e;
+}
+
+template <typename Origin>
+auto mkn::kul::yaml::operator|(Generator<Found<Origin, Entry>> entries, Values)
+    -> Generator<Found<Origin>> {
+  for (auto const& e : entries) co_yield Found<Origin>{e.value.value, e.origin};
 }
 
 template <typename T>

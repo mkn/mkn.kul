@@ -130,6 +130,29 @@ TEST(YamlQuery, paths) {
   EXPECT_TRUE((yaml::query(doc, "profile[9]") | yaml::Collect{}).empty());
 }
 
+TEST(YamlQuery, entriesWhen) {  // e.g. maiken's if_inc: the entries for this OS
+  auto const doc = YAML::Load(R"(
+profile:
+- name: a
+  parent: b
+  if_inc: {nix: "x\ny", win: w}
+- name: b
+  if_inc: {nix: z, bsd: q}
+)");
+  auto const nix = [](std::string const& key) { return key == "nix"; };
+  auto const incs = yaml::chain(doc["profile"], "a") | yaml::Extract{"if_inc"} | yaml::Entries{} |
+                    yaml::When{nix} | yaml::Values{} | yaml::Lines{} | yaml::Collect{};
+  EXPECT_EQ(values(incs), (std::vector<std::string>{"x", "y", "z"}));
+
+  auto const keys = yaml::chain(doc["profile"], "a") | yaml::Extract{"if_inc"} | yaml::Entries{} |
+                    yaml::Collect{};
+  ASSERT_EQ(keys.size(), 4u);
+  EXPECT_EQ(keys[3].value.key, "bsd");
+  EXPECT_TRUE(
+      (yaml::chain(doc["profile"], "a") | yaml::Extract{"name"} | yaml::Entries{} | yaml::Collect{})
+          .empty());  // a scalar has no entries
+}
+
 TEST(YamlQuery, escapedFilterKeys) {
   auto const doc = YAML::Load(R"(profile: [{"a=b": x, "a]b": y, name: z}])");
   EXPECT_EQ((yaml::query(doc, R"(profile[a\=b=x].name)") | yaml::Collect{}).size(), 1u);
