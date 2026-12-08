@@ -43,6 +43,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //    dao::entries<T>           a map of any keys to T, in order (a key check sees each)
 //    std::variant<Ts...>       the first alternative the node's shape fits
 //    dao::text<T>              a scalar kept as written, parsed now unless it uses ${...}
+//    YAML::Node                anything, as written
 //  A DAO with `static void check(D const&, std::string const& where)` is checked after its fields.
 
 #include "mkn/kul/dao.hpp"
@@ -95,6 +96,7 @@ template <typename T>
 void from(YAML::Node const& n, entries<T>& e, std::string const& where);
 template <typename... Ts>
 void from(YAML::Node const& n, std::variant<Ts...>& v, std::string const& where);
+void from(YAML::Node const& n, YAML::Node& raw, std::string const& where);  // as written
 template <Dao D>
 void from(YAML::Node const& n, D& d, std::string const& where);
 
@@ -104,12 +106,27 @@ struct shape {
   static bool fits(YAML::Node const& n) { return n.IsScalar(); }
 };
 template <typename T>
-struct shape<std::vector<T>> {
-  static bool fits(YAML::Node const& n) { return n.IsSequence(); }
+struct shape<std::vector<T>> {  // a sequence of what T reads
+  static bool fits(YAML::Node const& n) {
+    if (!n.IsSequence()) return false;
+    for (auto const& e : n)
+      if (!shape<T>::fits(e)) return false;
+    return true;
+  }
 };
 template <>
 struct shape<std::vector<std::string>> {  // a scalar's lines too
-  static bool fits(YAML::Node const& n) { return n.IsSequence() or n.IsScalar(); }
+  static bool fits(YAML::Node const& n) {
+    if (n.IsScalar()) return true;
+    if (!n.IsSequence()) return false;
+    for (auto const& e : n)
+      if (!e.IsScalar()) return false;
+    return true;
+  }
+};
+template <>
+struct shape<YAML::Node> {  // anything
+  static bool fits(YAML::Node const&) { return true; }
 };
 template <typename T>
 struct shape<entries<T>> {
@@ -253,6 +270,10 @@ void mkn::kul::dao::detail::from(YAML::Node const& n, std::variant<Ts...>& v,
       }(),
       ...);
   if (!done) KEXCEPT(Exception, where + ": no accepted shape");
+}
+
+inline void mkn::kul::dao::detail::from(YAML::Node const& n, YAML::Node& raw, std::string const&) {
+  raw.reset(n);  // rebinds raw, never assigns: a Node's operator= writes into the node it refers to
 }
 
 template <mkn::kul::dao::Dao D>

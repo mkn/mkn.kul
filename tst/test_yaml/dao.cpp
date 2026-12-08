@@ -290,6 +290,42 @@ quota: {cpu: 2}
   }
 }
 
+namespace {
+struct DepRef {
+  std::optional<std::string> name, local;
+  static auto fields(auto& self) {
+    return std::tuple{dao::kv{"name", self.name}, dao::kv{"local", self.local}};
+  }
+};
+struct Deps {  // maiken's dep: lines of names, or a list of maps; init: anything
+  std::variant<std::vector<DepRef>, std::vector<std::string>> dep;
+  YAML::Node init;
+  static auto fields(auto& self) {
+    return std::tuple{dao::kv{"dep", self.dep}, dao::kv{"init", self.init}};
+  }
+};
+}  // namespace
+
+TEST(DaoYaml, listsByTheirElements) {
+  auto const maps = dao::read<Deps>(YAML::Load("dep: [{name: a}, {local: ../b}]"), "x");
+  ASSERT_EQ(maps.dep.index(), 0u);
+  EXPECT_EQ(std::get<0>(maps.dep).at(1).local, "../b");
+  auto const names = dao::read<Deps>(YAML::Load("dep: [a, b]"), "x");
+  ASSERT_EQ(names.dep.index(), 1u);
+  EXPECT_EQ(std::get<1>(names.dep).size(), 2u);
+  auto const lines = dao::read<Deps>(YAML::Load("dep: |\n  a\n  b"), "x");
+  EXPECT_EQ(std::get<1>(lines.dep), (std::vector<std::string>{"a", "b"}));
+}
+
+TEST(DaoYaml, rawNode) {
+  auto const doc = YAML::Load("init: {k: v, l: [1, 2]}");
+  auto const before = YAML::Dump(doc);
+  auto const d = dao::read<Deps>(doc, "x");
+  ASSERT_TRUE(d.init.IsMap());
+  EXPECT_EQ(d.init["l"].size(), 2u);
+  EXPECT_EQ(YAML::Dump(doc), before);  // the file's tree untouched
+}
+
 TEST(DaoYaml, variantMap) {
   auto const p = read("name: x\nsrc: {paths: src, skip: [a, b]}");
   ASSERT_EQ(p.src.index(), 1u);
