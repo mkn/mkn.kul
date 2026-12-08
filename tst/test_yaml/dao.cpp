@@ -317,6 +317,16 @@ TEST(DaoYaml, listsByTheirElements) {
   EXPECT_EQ(std::get<1>(lines.dep), (std::vector<std::string>{"a", "b"}));
 }
 
+TEST(DaoYaml, aValueOnItsOwn) {
+  using Entry = std::variant<DepRef, std::string>;
+  auto const list = dao::read<std::vector<Entry>>(YAML::Load("[a, {name: b}]"), "x");
+  ASSERT_EQ(list.size(), 2u);
+  EXPECT_EQ(std::get<1>(list[0]), "a");
+  EXPECT_EQ(std::get<0>(list[1]).name, "b");
+  EXPECT_EQ(dao::read<int>(YAML::Load("7"), "x"), 7);
+  EXPECT_THROW(dao::read<int>(YAML::Load("seven"), "x"), dao::Exception);
+}
+
 TEST(DaoYaml, rawNode) {
   auto const doc = YAML::Load("init: {k: v, l: [1, 2]}");
   auto const before = YAML::Dump(doc);

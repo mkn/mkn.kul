@@ -72,6 +72,10 @@ template <Dao D>
 D read(YAML::Node const& node, std::string const& where);
 template <Dao D>
 void read(YAML::Node const& node, D& dao, std::string const& where);
+// any one value the readers take (a list, a variant, ...): a key's on its own
+template <typename T>
+  requires(not Dao<T>)
+T read(YAML::Node const& node, std::string const& where);
 
 }  // namespace mkn::kul::dao
 
@@ -196,6 +200,14 @@ void mkn::kul::dao::read(YAML::Node const& node, D& dao, std::string const& wher
       },
       fields);
   detail::check(dao, where);
+}
+
+template <typename T>
+  requires(not mkn::kul::dao::Dao<T>)
+auto mkn::kul::dao::read(YAML::Node const& node, std::string const& where) -> T {
+  T t{};
+  detail::from(node, t, where);
+  return t;
 }
 
 inline std::string mkn::kul::dao::detail::scalar(YAML::Node const& n, std::string const& where) {
