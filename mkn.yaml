@@ -32,10 +32,10 @@ profile:
   src: tst/test
   mode: none
 
-- name: test_bon
+- name: test_yaml
   parent: _test
-  main: tst/test_yaml/bon.cpp
-  src: tst/test_yaml/dao.cpp
+  main: tst/test.cpp
+  src: tst/test_yaml
   dep: parse.yaml#${parse.yaml.version}
 
 - name: bench

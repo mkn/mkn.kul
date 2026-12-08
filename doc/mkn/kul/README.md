@@ -38,6 +38,7 @@
 | [`vector.hpp`](vector.md) | Containers | `Vector<T>` and friends with custom allocators; cross-allocator equality |
 | [`wstring.hpp`](wstring.md) | Text | Wide string utilities: convert, trim, split, replace |
 | [`yaml.hpp`](yaml.md) | Parsing | YAML parsing with schema validation (requires yaml-cpp) |
+| [`yaml/query.hpp`](yaml/query.md) | Parsing | YAML walks (linked maps) and path queries, yielded; `Extract`, `Lines`, `First`, `Unique` |
 | [`zip.hpp`](zip.md) | Containers | `zip()` range adaptor over multiple containers |
 
 ## Platform notes

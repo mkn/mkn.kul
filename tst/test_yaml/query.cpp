@@ -1,0 +1,132 @@
+#include "gtest/gtest.h"
+
+#include "mkn/kul/generator.hpp"
+#include "mkn/kul/yaml.hpp"
+#include "mkn/kul/yaml/query.hpp"
+#include "yaml-cpp/yaml.h"
+
+#include <functional>
+#include <initializer_list>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace {
+namespace yaml = mkn::kul::yaml;
+
+YAML::Node const doc = YAML::Load(R"(
+name: proj
+property:
+  mkn.kul.version: master
+profile:
+- name: base
+  inc: base_inc
+- name: lib
+  parent: base
+  inc: |
+    inc
+    ext
+  arg: -O2 "-DX=a b"
+- name: test
+  parent: lib
+  inc: [t_inc, inc]
+  test: test.cpp
+- name: loop_a
+  parent: loop_b
+- name: loop_b
+  parent: loop_a
+- name: lost
+  parent: nowhere
+)");
+
+std::vector<std::string> names(mkn::kul::Generator<YAML::Node> nodes) {
+  std::vector<std::string> out;
+  for (auto const& n : nodes) out.push_back(n["name"].Scalar());
+  return out;
+}
+
+template <typename T>
+std::vector<std::string> values(std::vector<T> const& found) {
+  std::vector<std::string> out;
+  for (auto const& f : found) out.push_back(f.value);
+  return out;
+}
+}  // namespace
+
+TEST(YamlQuery, chainFollowsLinks) {
+  EXPECT_EQ(names(yaml::chain(doc["profile"], "test")),
+            (std::vector<std::string>{"test", "lib", "base"}));
+  EXPECT_TRUE(names(yaml::chain(doc["profile"], "")).empty());
+}
+
+TEST(YamlQuery, chainThrowsOnCycleAndMissing) {
+  EXPECT_THROW(names(yaml::chain(doc["profile"], "loop_a")), yaml::Exception);
+  EXPECT_THROW(names(yaml::chain(doc["profile"], "lost")), yaml::Exception);
+  EXPECT_THROW(names(yaml::chain(doc["profile"], "none")), yaml::Exception);
+}
+
+TEST(YamlQuery, chainLinkCallable) {  // e.g. a parent: the caller resolves first
+  auto const link = [](YAML::Node const& n) {
+    return n["parent"] && n["parent"].Scalar() != "base" ? n["parent"].Scalar() : std::string{};
+  };
+  EXPECT_EQ(names(yaml::chain(doc["profile"], "test", "name", link)),
+            (std::vector<std::string>{"test", "lib"}));
+}
+
+TEST(YamlQuery, linesUnique) {
+  auto const incs =
+      yaml::chain(doc["profile"], "test") | yaml::Extract{"inc"} | yaml::Lines{} | yaml::Unique{};
+  EXPECT_EQ(values(incs), (std::vector<std::string>{"t_inc", "inc", "ext", "base_inc"}));
+}
+
+TEST(YamlQuery, firstStopsTheWalk) {
+  auto const test = yaml::chain(doc["profile"], "test") | yaml::Extract{"test"} | yaml::First{};
+  ASSERT_TRUE(test);
+  EXPECT_EQ(test->value.Scalar(), "test.cpp");
+  // lost's parent is missing: first stops at lost itself, the walk never reaches the throw
+  EXPECT_FALSE((yaml::chain(doc["profile"], "lost") | yaml::Extract{"name"} | yaml::First{})
+                   ->value.Scalar()
+                   .empty());
+}
+
+TEST(YamlQuery, args) {
+  auto const args = yaml::chain(doc["profile"], "test") | yaml::Extract{"arg"} | yaml::Lines{} |
+                    yaml::Args{} | yaml::Collect{};
+  EXPECT_EQ(values(args), (std::vector<std::string>{"-O2", "-DX=a b"}));
+}
+
+TEST(YamlQuery, origin) {
+  struct Where {
+    std::string file;
+  };
+  auto const found = yaml::chain(doc["profile"], "lib") | yaml::From<Where>{{"mkn.yaml"}} |
+                     yaml::Extract{"inc"} | yaml::Collect{};
+  ASSERT_EQ(found.size(), 2u);
+  EXPECT_EQ(found[0].origin.file, "mkn.yaml");
+}
+
+TEST(YamlQuery, paths) {
+  EXPECT_EQ(names(yaml::query(doc, "profile[name=test]")), (std::vector<std::string>{"test"}));
+  EXPECT_EQ(names(yaml::query(doc, "profile[1]")), (std::vector<std::string>{"lib"}));
+  EXPECT_EQ((yaml::query(doc, "profile[name=test].test") | yaml::Collect{}).at(0).Scalar(),
+            "test.cpp");
+  EXPECT_EQ((yaml::query(doc, R"(property.mkn\.kul\.version)") | yaml::Collect{}).at(0).Scalar(),
+            "master");
+  EXPECT_EQ((yaml::query(doc, "profile.*.name") | yaml::Collect{}).size(), 6u);
+  EXPECT_TRUE((yaml::query(doc, "profile[name=none].inc") | yaml::Collect{}).empty());
+  EXPECT_TRUE((yaml::query(doc, "profile[9]") | yaml::Collect{}).empty());
+}
+
+TEST(YamlQuery, pathErrors) {
+  for (auto const* bad : {"profile[x", "profile]", "profile[]", "profile[a1]", "a\\"})
+    EXPECT_THROW(yaml::query(doc, bad) | yaml::Collect{}, yaml::Exception) << bad;
+}
+
+TEST(YamlQuery, noTreeWrites) {  // const access only: a missing key is not created
+  YAML::Node copy = YAML::Clone(doc);
+  auto const before = YAML::Dump(copy);
+  (void)(yaml::query(copy, "profile[name=test].missing.deeper") | yaml::Collect{});
+  (void)(yaml::chain(copy["profile"], "test") | yaml::Extract{"missing"} | yaml::Collect{});
+  EXPECT_EQ(YAML::Dump(copy), before);
+}
