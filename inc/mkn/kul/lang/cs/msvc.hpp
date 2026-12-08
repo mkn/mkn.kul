@@ -58,7 +58,7 @@ class WINCompiler : public Compiler {
 
   bool sourceIsBin() const override { return true; }
 
-  ProcessCapture compileSource(CompileDAO&) const override {
+  ProcessCapture compileSource(CompileDAO_crt) const override {
     KEXCEPTION("Method compileSource is not implemented in C Sharp");
   }
 
@@ -66,8 +66,8 @@ class WINCompiler : public Compiler {
     KEXCEPTION("Method includeArgs is not implemented in C Sharp");
   }
 
-  ProcessCapture buildExecutable(LinkDAO& dao) const KTHROW(mkn::kul::Exception) override {
-    auto const env = dao.ctx.state().compileEnv;
+  ProcessCapture buildExecutable(LinkDAO_crt const dao) const KTHROW(mkn::kul::Exception) override {
+    auto const& env = dao.env;
     auto &objects = dao.objects, &libs = dao.libs, &libPaths = dao.libPaths;
     auto& dryRun = dao.dryRun;
     auto &linker = dao.linker, &linkerEnd = dao.linkerEnd, &out = dao.out;
@@ -112,8 +112,8 @@ class WINCompiler : public Compiler {
     return pc;
   }
 
-  ProcessCapture buildLibrary(LinkDAO& dao) const KTHROW(mkn::kul::Exception) override {
-    auto const env = dao.ctx.state().compileEnv;
+  ProcessCapture buildLibrary(LinkDAO_crt const dao) const KTHROW(mkn::kul::Exception) override {
+    auto const& env = dao.env;
     auto& objects = dao.objects;
     auto& dryRun = dao.dryRun;
     auto &linker = dao.linker, &linkerEnd = dao.linkerEnd;

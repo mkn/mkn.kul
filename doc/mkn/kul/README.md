@@ -13,6 +13,7 @@
 | [`byte.hpp`](byte.md) | Data | Endianness check, little-endian byte-swap helpers |
 | [`cli.hpp`](cli.md) | CLI | Argument parsing (`Args`, `Cmd`, `Arg`), `receive`, `asArgs` |
 | [`cpu.hpp`](cpu.md) | System | CPU core/thread count (cross-platform) |
+| [`dao.hpp`](dao.md) | Data | One DAO definition in every storage mode (value, ref, const ref), `MKN_KUL_DAO_FN` |
 | [`dbg.hpp`](dbg.md) | Diagnostics | Stack trace capture, function-scope RAII, debug macros |
 | [`env.hpp`](env.md) | System | Environment variable access: `GET`, `SET`, `EXISTS`, `CWD`, `SEP`, `EOL` |
 | [`except.hpp`](except.md) | Diagnostics | Base exception with file/line/cause; `Exit` with exit code |

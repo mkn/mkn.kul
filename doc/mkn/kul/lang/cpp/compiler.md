@@ -78,9 +78,9 @@ classDiagram
   class Compiler {
     <<abstract>>
     +sourceIsBin() bool
-    +compileSource(CompileDAO&) ProcessCapture
-    +buildExecutable(LinkDAO&) ProcessCapture
-    +buildLibrary(LinkDAO&) ProcessCapture
+    +compileSource(CompileDAO_crt) ProcessCapture
+    +buildExecutable(LinkDAO_crt) ProcessCapture
+    +buildLibrary(LinkDAO_crt) ProcessCapture
     +includeArg(inc) string
     +preCompileHeader(incs, args, in, out, dryRun)
     +compilerDebug(key) string
@@ -92,7 +92,7 @@ classDiagram
     +linkerOptimizationLib(key) string
   }
   class CompileDAO {
-    +ctx Context&
+    +env CompileEnv
     +compiler string
     +in string
     +out string
@@ -101,7 +101,7 @@ classDiagram
     +dryRun bool
   }
   class LinkDAO {
-    +ctx Context&
+    +env CompileEnv
     +linker string
     +linkerEnd string
     +out string
@@ -114,8 +114,6 @@ classDiagram
   }
   Compiler ..> CompileDAO : compileSource
   Compiler ..> LinkDAO : buildExecutable/buildLibrary
-  CompileDAO --> Context
-  LinkDAO --> Context
 
   class CCompiler {
     <<abstract, cpp>>
@@ -169,7 +167,7 @@ classDiagram
 | `Context` | abstract class | `state()`, `compilerState()`, `per_compiler_command(hook)`, `compileCommandFor(in)` |
 | `CompilerState` | abstract class | `add(AbstractCompilerInput const&)` |
 | `ProcessCapture` | class | `mkn::kul::ProcessCapture` + `exception()`/`cmd()`/`file()` |
-| `CompileDAO` / `LinkDAO` | structs | inputs to `Compiler::compileSource`/`buildExecutable`/`buildLibrary` — hold `Context const&`, never `Application` |
+| `CompileDAO` / `LinkDAO` | structs ([`dao.hpp`](../../dao.md)) | inputs to `Compiler::compileSource`/`buildExecutable`/`buildLibrary`, taken as `_crt` views; the context's `CompileEnv`, never `Application` |
 | `Compiler` | abstract class | see diagram above |
 
 ### `mkn::kul::lang::cpp`
