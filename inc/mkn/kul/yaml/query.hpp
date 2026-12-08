@@ -44,12 +44,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "yaml-cpp/yaml.h"
 
 #include <algorithm>
+#include <charconv>
 #include <coroutine>
 #include <cstddef>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -238,6 +240,7 @@ inline auto mkn::kul::yaml::detail::parse_path(std::string_view const path)
   std::vector<Segment> segments;
   std::string token;
   bool in_bracket = false, any_token = false;
+  std::size_t eq = std::string::npos;  // the bracket's first unescaped '=', in token
   auto const end_key = [&] {
     if (!any_token) return;
     if (token == "*")
@@ -248,14 +251,18 @@ inline auto mkn::kul::yaml::detail::parse_path(std::string_view const path)
     any_token = false;
   };
   auto const end_bracket = [&] {
-    if (auto const eq = token.find('='); eq != std::string::npos)
+    if (eq != std::string::npos)
       segments.push_back({Segment::Kind::filter, token.substr(0, eq), token.substr(eq + 1)});
     else {
-      if (token.empty() || token.find_first_not_of("0123456789") != std::string::npos)
+      std::size_t index = 0;
+      auto const [end, ec] = std::from_chars(token.data(), token.data() + token.size(), index);
+      if (token.empty() or ec != std::errc{} or end != token.data() + token.size())
         KEXCEPT(Exception, "yaml query: not an index or key=value: [" + token + "]");
-      segments.push_back({Segment::Kind::index, {}, {}, std::stoul(token)});
+      segments.push_back({Segment::Kind::index, {}, {}, index});
     }
     token.clear();
+    any_token = false;
+    eq = std::string::npos;
   };
   for (std::size_t i = 0; i < path.size(); ++i) {
     auto const c = path[i];
@@ -267,8 +274,10 @@ inline auto mkn::kul::yaml::detail::parse_path(std::string_view const path)
     } else if (in_bracket) {
       if (c == ']')
         in_bracket = false, end_bracket();
-      else
+      else {
+        if (c == '=' and eq == std::string::npos) eq = token.size();
         token += c;
+      }
     } else if (c == '.')
       end_key();
     else if (c == '[')

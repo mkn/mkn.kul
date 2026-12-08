@@ -127,8 +127,9 @@ template <Spec S, typename T>
   requires(S.stage == mkn::kul::dao::Stage::written)
 constexpr auto initial(T const value) -> typed<S, T>;
 template <Spec S, typename T>
-  requires(S.stage == mkn::kul::dao::Stage::resolved)
-constexpr auto initial(T const value) -> typed<S, T>;
+  requires(S.stage == mkn::kul::dao::Stage::resolved and
+           not std::is_reference_v<mkn::kul::dao::typed<S, T>>)
+constexpr auto initial(T const value) -> typed<S, T>;  // a view refers to its value's: none
 
 // whether a member's key may be missing where a DAO is read
 enum class Need { optional, required };
@@ -169,25 +170,42 @@ auto resolve(Moded auto const& dao, auto const& resolve);
 
 namespace mkn::kul::dao::detail {
 
+// where from_chars starts: after one leading '+' (it takes none), never before a second sign
+char const* number_begin(std::string const& s);
+
+// walked by settle, not copied: what may hold a text<T> somewhere inside
 template <typename T>
-void settle(T const& from, T& to, auto const& resolve);
+inline constexpr bool composite = Dao<T>;
+template <typename T>
+inline constexpr bool composite<text<T>> = true;
+template <typename T>
+inline constexpr bool composite<std::optional<T>> = true;
+template <typename T>
+inline constexpr bool composite<std::vector<T>> = true;
+template <typename T>
+inline constexpr bool composite<std::pair<std::string, T>> = true;
+template <typename... Ts>
+inline constexpr bool composite<std::variant<Ts...>> = true;
+
+template <typename T>
+  requires(not mkn::kul::dao::detail::composite<T>)      // spelled as at its definition (MSVC)
+void settle(T const& from, T& to, auto const& resolve);  // copied
 template <typename T>
 void settle(text<T> const& from, T& to, auto const& resolve);
+// a member written in every mode (a fixed type): resolved too, its value set, raw kept
+template <typename T>
+void settle(text<T> const& from, text<T>& to, auto const& resolve);
 template <typename A, typename B>
 void settle(std::optional<A> const& from, std::optional<B>& to, auto const& resolve);
 template <typename A, typename B>
-  requires(not std::is_same_v<A, B>)
 void settle(std::vector<A> const& from, std::vector<B>& to, auto const& resolve);
 template <typename A, typename B>
-  requires(not std::is_same_v<A, B>)
 void settle(std::pair<std::string, A> const& from, std::pair<std::string, B>& to,
             auto const& resolve);
 template <typename... As, typename... Bs>
-  requires(not std::is_same_v<std::variant<As...>, std::variant<Bs...>>)
 void settle(std::variant<As...> const& from, std::variant<Bs...>& to, auto const& resolve);
-template <Moded A, Moded B>
-  requires(not std::is_same_v<A, B>)
-void settle(A const& from, B& to, auto const& resolve);
+template <Dao A, Dao B>
+void settle(A const& from, B& to, auto const& resolve);  // field by field, the same type too
 
 }  // namespace mkn::kul::dao::detail
 
@@ -212,7 +230,8 @@ constexpr auto mkn::kul::dao::initial(T const value) -> typed<S, T> {
 }
 
 template <mkn::kul::dao::Spec S, typename T>
-  requires(S.stage == mkn::kul::dao::Stage::resolved)
+  requires(S.stage == mkn::kul::dao::Stage::resolved and
+           not std::is_reference_v<mkn::kul::dao::typed<S, T>>)
 constexpr auto mkn::kul::dao::initial(T const value) -> typed<S, T> {
   return value;
 }
@@ -229,8 +248,8 @@ inline void mkn::kul::dao::parse(std::string const& s, bool& t, std::string cons
 template <typename T>
   requires(std::is_integral_v<T> and not std::is_same_v<T, bool>)
 void mkn::kul::dao::parse(std::string const& s, T& t, std::string const& where) {
-  auto const [end, ec] = std::from_chars(s.data(), s.data() + s.size(), t);
-  if (ec != std::errc{} or end != s.data() + s.size())
+  auto const [end, ec] = std::from_chars(detail::number_begin(s), s.data() + s.size(), t);
+  if (ec != std::errc{} or end != s.data() + s.size() or s.empty())
     KEXCEPT(Exception, where + ": not a number in range: " + s);
 }
 
@@ -243,8 +262,7 @@ void mkn::kul::dao::parse(std::string const& s, T& t, std::string const& where) 
     return void(t = -std::numeric_limits<T>::infinity());
   if (s == ".nan" or s == ".NaN" or s == ".NAN")
     return void(t = std::numeric_limits<T>::quiet_NaN());
-  auto const* const begin = s.data() + (s.starts_with('+') ? 1 : 0);  // from_chars takes no '+'
-  auto const [end, ec] = std::from_chars(begin, s.data() + s.size(), t);
+  auto const [end, ec] = std::from_chars(detail::number_begin(s), s.data() + s.size(), t);
   if (ec != std::errc{} or end != s.data() + s.size() or s.empty())
     KEXCEPT(Exception, where + ": not a number in range: " + s);
 }
@@ -268,7 +286,13 @@ auto mkn::kul::dao::text<T>::get(auto const& resolve) const -> T {
   return t;
 }
 
+inline char const* mkn::kul::dao::detail::number_begin(std::string const& s) {
+  bool const plus = s.starts_with('+') and not(s.size() > 1 and (s[1] == '+' or s[1] == '-'));
+  return s.data() + (plus ? 1 : 0);
+}
+
 template <typename T>
+  requires(not mkn::kul::dao::detail::composite<T>)
 void mkn::kul::dao::detail::settle(T const& from, T& to, auto const&) {
   to = from;
 }
@@ -278,14 +302,22 @@ void mkn::kul::dao::detail::settle(text<T> const& from, T& to, auto const& resol
   to = from.get(resolve);
 }
 
-template <typename A, typename B>
-void mkn::kul::dao::detail::settle(std::optional<A> const& from, std::optional<B>& to,
-                                   auto const& resolve) {
-  if (from) settle(*from, to.emplace(), resolve);
+template <typename T>
+void mkn::kul::dao::detail::settle(text<T> const& from, text<T>& to, auto const& resolve) {
+  to = from;
+  if (!to.value) to.value = from.get(resolve);
 }
 
 template <typename A, typename B>
-  requires(not std::is_same_v<A, B>)
+void mkn::kul::dao::detail::settle(std::optional<A> const& from, std::optional<B>& to,
+                                   auto const& resolve) {
+  if (from)
+    settle(*from, to.emplace(), resolve);
+  else
+    to.reset();  // not the destination's default
+}
+
+template <typename A, typename B>
 void mkn::kul::dao::detail::settle(std::vector<A> const& from, std::vector<B>& to,
                                    auto const& resolve) {
   to.clear();
@@ -293,7 +325,6 @@ void mkn::kul::dao::detail::settle(std::vector<A> const& from, std::vector<B>& t
 }
 
 template <typename A, typename B>
-  requires(not std::is_same_v<A, B>)
 void mkn::kul::dao::detail::settle(std::pair<std::string, A> const& from,
                                    std::pair<std::string, B>& to, auto const& resolve) {
   to.first = from.first;
@@ -301,7 +332,6 @@ void mkn::kul::dao::detail::settle(std::pair<std::string, A> const& from,
 }
 
 template <typename... As, typename... Bs>
-  requires(not std::is_same_v<std::variant<As...>, std::variant<Bs...>>)
 void mkn::kul::dao::detail::settle(std::variant<As...> const& from, std::variant<Bs...>& to,
                                    auto const& resolve) {
   [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -310,8 +340,7 @@ void mkn::kul::dao::detail::settle(std::variant<As...> const& from, std::variant
   }(std::index_sequence_for<As...>{});
 }
 
-template <mkn::kul::dao::Moded A, mkn::kul::dao::Moded B>
-  requires(not std::is_same_v<A, B>)
+template <mkn::kul::dao::Dao A, mkn::kul::dao::Dao B>
 void mkn::kul::dao::detail::settle(A const& from, B& to, auto const& resolve) {
   auto const src = A::fields(from);
   auto dst = B::fields(to);

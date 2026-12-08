@@ -123,6 +123,9 @@ struct Job {
   std::optional<dao::typed<S, Mode>> mode;
   std::vector<Step<S>> steps;
   dao::entries<dao::typed<S, double>> limits;
+  Step<dao::written> fixed{};  // written in every mode: resolve resolves it too
+  std::optional<dao::typed<S, int>> retries = dao::initial<S>(3);
+  std::variant<dao::entries<int>, std::string> quota;
 
   static auto fields(auto& self) {
     return std::tuple{dao::kv{"name", self.name, dao::required},
@@ -130,7 +133,10 @@ struct Job {
                       dao::kv{"atol", self.atol},
                       dao::kv{"mode", self.mode},
                       dao::kv{"steps", self.steps},
-                      dao::kv{"limits", self.limits}};
+                      dao::kv{"limits", self.limits},
+                      dao::kv{"fixed", self.fixed},
+                      dao::kv{"retries", self.retries},
+                      dao::kv{"quota", self.quota}};
   }
 };
 static_assert(std::is_same_v<decltype(Job<dao::written>::jobs), dao::text<unsigned short>>);
@@ -239,6 +245,10 @@ steps:
 limits:
   cpu: ${tol}
   mem: 0.5
+fixed:
+  name: f
+  n: ${n}
+quota: {cpu: 2}
 )"),
                                                     "job.yaml");
   EXPECT_FALSE(written.jobs.value);  // a property: kept
@@ -255,6 +265,18 @@ limits:
   EXPECT_EQ(job.limits.at(0).first, "cpu");
   EXPECT_EQ(job.limits.at(0).second, 1e-9);
   EXPECT_EQ(job.limits.at(1).second, 0.5);
+  EXPECT_EQ(job.fixed.n.value, 6);  // a fixed written member is resolved too, its raw kept
+  EXPECT_EQ(job.fixed.n.raw, "${n}");
+  EXPECT_EQ(job.retries, 3);
+  ASSERT_EQ(job.quota.index(), 0u);  // a map picks the entries alternative
+  EXPECT_EQ(std::get<0>(job.quota).at(0).second, 2);
+
+  auto unset = written;
+  unset.retries.reset();  // absent stays absent, not the destination's default
+  EXPECT_FALSE(dao::resolve(unset, props).retries);
+
+  auto const s = dao::read<Job<dao::written>>(YAML::Load("name: x\nquota: plenty"), "job.yaml");
+  EXPECT_EQ(std::get<1>(s.quota), "plenty");
 
   auto const bad = dao::read<Job<dao::written>>(
       YAML::Load("name: x\nsteps:\n- name: s\n  n: ${mode}"), "job.yaml");
@@ -289,8 +311,11 @@ TEST(DaoYaml, errorsNameWhere) {
   EXPECT_TRUE(has(error("name: x\nthreads: 70000"), "threads: not a number in range"));
   EXPECT_TRUE(has(error("name: x\ninstall: yes"), "install: true or false"));
   EXPECT_TRUE(has(error("name: x\natol: 1e-14x"), "atol: not a number in range"));
+  EXPECT_TRUE(has(error("name: x\natol: +-2.5"), "atol: not a number in range: +-2.5"));
+  EXPECT_TRUE(has(error("name: x\nthreads: ++2"), "threads: not a number in range: ++2"));
+  EXPECT_EQ(read("name: x\nthreads: +2").threads, 2);
   EXPECT_TRUE(has(error("name: x\njobs: four"), "jobs: not a number in range: four"));
-  EXPECT_TRUE(has(error("name: x\njobs: 1${n}"), ""));  // a property: no error until resolved
+  EXPECT_EQ(error("name: x\njobs: 1${n}"), "");  // a property: no error until resolved
   EXPECT_TRUE(has(error("name: x\nrtol: 1e999"), "rtol: not a number in range"));
   EXPECT_TRUE(has(error("name: x\nif_arg: {mac: -x}"), "if_arg.mac: not a condition"));
   EXPECT_TRUE(has(error("name: x\nenv: [{name: A}]"), "env[0].value: required"));

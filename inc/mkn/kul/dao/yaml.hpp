@@ -55,7 +55,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <optional>
 #include <string>
 #include <tuple>
-#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -99,13 +98,34 @@ void from(YAML::Node const& n, std::variant<Ts...>& v, std::string const& where)
 template <Dao D>
 void from(YAML::Node const& n, D& d, std::string const& where);
 
+// whether the node's shape is one T reads, for a variant's choice: as the readers above
 template <typename T>
-bool fits(YAML::Node const& n);  // the node's shape is what T reads: a scalar
+struct shape {
+  static bool fits(YAML::Node const& n) { return n.IsScalar(); }
+};
 template <typename T>
-  requires requires(T t) { t.emplace_back(); }
-bool fits(YAML::Node const& n);
-template <Dao D>
-bool fits(YAML::Node const& n);
+struct shape<std::vector<T>> {
+  static bool fits(YAML::Node const& n) { return n.IsSequence(); }
+};
+template <>
+struct shape<std::vector<std::string>> {  // a scalar's lines too
+  static bool fits(YAML::Node const& n) { return n.IsSequence() or n.IsScalar(); }
+};
+template <typename T>
+struct shape<entries<T>> {
+  static bool fits(YAML::Node const& n) { return n.IsMap(); }
+};
+template <typename T>
+struct shape<std::optional<T>> : shape<T> {};
+template <typename... Ts>
+struct shape<std::variant<Ts...>> {
+  static bool fits(YAML::Node const& n) { return (shape<Ts>::fits(n) or ...); }
+};
+template <typename T>
+  requires Dao<T>
+struct shape<T> {
+  static bool fits(YAML::Node const& n) { return n.IsMap(); }
+};
 
 std::string scalar(YAML::Node const& n, std::string const& where);
 template <typename T, typename Check>
@@ -227,7 +247,7 @@ void mkn::kul::dao::detail::from(YAML::Node const& n, std::variant<Ts...>& v,
   bool done = false;
   (
       [&] {
-        if (done or !fits<Ts>(n)) return;
+        if (done or !shape<Ts>::fits(n)) return;
         from(n, v.template emplace<Ts>(), where);
         done = true;
       }(),
@@ -238,22 +258,6 @@ void mkn::kul::dao::detail::from(YAML::Node const& n, std::variant<Ts...>& v,
 template <mkn::kul::dao::Dao D>
 void mkn::kul::dao::detail::from(YAML::Node const& n, D& d, std::string const& where) {
   read(n, d, where);
-}
-
-template <typename T>
-bool mkn::kul::dao::detail::fits(YAML::Node const& n) {
-  return n.IsScalar();
-}
-
-template <typename T>
-  requires requires(T t) { t.emplace_back(); }
-bool mkn::kul::dao::detail::fits(YAML::Node const& n) {
-  return n.IsSequence() or (n.IsScalar() and std::is_same_v<T, std::vector<std::string>>);
-}
-
-template <mkn::kul::dao::Dao D>
-bool mkn::kul::dao::detail::fits(YAML::Node const& n) {
-  return n.IsMap();
 }
 
 template <typename T, typename Check>

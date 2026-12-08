@@ -94,7 +94,7 @@ static void check(D const&, std::string const& where); // across fields, after t
 | `std::optional<T>` | `T` when given; a member initializer is the default when missing |
 | a DAO | a map |
 | `dao::entries<T>` | a map of any keys, in order |
-| `std::variant<Ts...>` | the first alternative the node's shape fits |
+| `std::variant<Ts...>` | the first alternative the node's shape fits (a map: a DAO or `entries`) |
 | `dao::text<T>` | a scalar as written: parsed now, unless it uses `${...}` |
 
 `dao::parse(s, t, where)` converts text to each of those values: YAML's scalars, bon's values and
@@ -116,5 +116,7 @@ Job<> const job = dao::resolve(written, resolver);                      // jobs:
 `dao::typed<S, T>` is `text<T>` in `dao::written`, `T` resolved: a file is read as written (its
 properties resolve in its own context), the resolved DAO is what is used and encoded (bon, CBOR),
 with its types. `dao::resolve` walks both DAOs' fields: each `text<T>` by `get(resolver)`, nested
-DAOs, lists, optionals, entries and variants in turn, the rest copied. `dao::initial<S>(v)` is a
+DAOs, lists, optionals, entries and variants in turn, the rest copied. A member written in every
+mode (a fixed `text<T>` or `Inner<dao::written>`) is resolved too: its value set, its raw kept. An
+absent optional stays absent. `dao::initial<S>(v)` is a
 default in either stage. In YAML's flow style (`{n: ${x}}`) a property is quoted.

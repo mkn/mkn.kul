@@ -130,8 +130,16 @@ TEST(YamlQuery, paths) {
   EXPECT_TRUE((yaml::query(doc, "profile[9]") | yaml::Collect{}).empty());
 }
 
+TEST(YamlQuery, escapedFilterKeys) {
+  auto const doc = YAML::Load(R"(profile: [{"a=b": x, "a]b": y, name: z}])");
+  EXPECT_EQ((yaml::query(doc, R"(profile[a\=b=x].name)") | yaml::Collect{}).size(), 1u);
+  EXPECT_EQ((yaml::query(doc, R"(profile[a\]b=y].name)") | yaml::Collect{}).size(), 1u);
+  EXPECT_TRUE((yaml::query(doc, R"(profile[a=b=x])") | yaml::Collect{}).empty());  // a: b=x
+}
+
 TEST(YamlQuery, pathErrors) {
-  for (auto const* bad : {"profile[x", "profile]", "profile[]", "profile[a1]", "a\\"})
+  for (auto const* bad : {"profile[x", "profile]", "profile[]", "profile[a1]", "a\\",
+                          "profile[99999999999999999999999]"})
     EXPECT_THROW(yaml::query(doc, bad) | yaml::Collect{}, yaml::Exception) << bad;
 }
 
