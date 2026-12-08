@@ -122,11 +122,12 @@ template <Spec S, typename T>
 using typed = std::conditional_t<S.stage == Stage::written, text<T>, of<S, T>>;
 
 // a typed member's default in either stage: `dao::typed<S, double> atol = dao::initial<S>(1e-13);`
+// (the constraints spelled as at their definitions: MSVC matches them by their tokens)
 template <Spec S, typename T>
-  requires(S.stage == Stage::written)
+  requires(S.stage == mkn::kul::dao::Stage::written)
 constexpr auto initial(T const value) -> typed<S, T>;
 template <Spec S, typename T>
-  requires(S.stage == Stage::resolved)
+  requires(S.stage == mkn::kul::dao::Stage::resolved)
 constexpr auto initial(T const value) -> typed<S, T>;
 
 // whether a member's key may be missing where a DAO is read
