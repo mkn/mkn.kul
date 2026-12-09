@@ -71,11 +71,6 @@ TEST(BonYaml, fromYamlEdges) {
 
 TEST(BonYaml, malformed) { EXPECT_THROW(mkn::kul::bon::from("{a: b"), mkn::kul::bon::Exception); }
 
-int main(int argc, char* argv[]) {
-  ::testing::InitGoogleTest(&argc, argv);
-  return RUN_ALL_TESTS();
-}
-
 namespace {
 class NamedYaml : public mkn::kul::yaml::File {
  public:

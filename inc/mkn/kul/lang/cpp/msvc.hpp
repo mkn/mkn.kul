@@ -103,8 +103,9 @@ class WINCompiler : public CCompiler {
 
   std::string staticLib(std::string const& lib) const override { return lib + ".lib"; }
 
-  ProcessCapture compileSource(CompileDAO& dao) const KTHROW(mkn::kul::Exception) override {
-    auto const env = dao.ctx.state().compileEnv;
+  ProcessCapture compileSource(CompileDAO_crt const dao) const
+      KTHROW(mkn::kul::Exception) override {
+    auto const& env = dao.env;
     auto &compiler = dao.compiler, &in = dao.in, &out = dao.out;
     auto& args = dao.args;
     auto& dryRun = dao.dryRun;
@@ -127,8 +128,8 @@ class WINCompiler : public CCompiler {
     return pc;
   }
 
-  ProcessCapture buildExecutable(LinkDAO& dao) const KTHROW(mkn::kul::Exception) override {
-    auto const env = dao.ctx.state().compileEnv;
+  ProcessCapture buildExecutable(LinkDAO_crt const dao) const KTHROW(mkn::kul::Exception) override {
+    auto const& env = dao.env;
     auto &objects = dao.objects, &libs = dao.libs, &libPaths = dao.libPaths;
     auto& dryRun = dao.dryRun;
     auto &linker = dao.linker, &linkerEnd = dao.linkerEnd, &out = dao.out;
@@ -159,8 +160,8 @@ class WINCompiler : public CCompiler {
     return pc;
   }
 
-  ProcessCapture buildLibrary(LinkDAO& dao) const KTHROW(mkn::kul::Exception) override {
-    auto const env = dao.ctx.state().compileEnv;
+  ProcessCapture buildLibrary(LinkDAO_crt const dao) const KTHROW(mkn::kul::Exception) override {
+    auto const& env = dao.env;
     auto &objects = dao.objects, &libs = dao.libs, &libPaths = dao.libPaths;
     auto& dryRun = dao.dryRun;
     auto &linker = dao.linker, &linkerEnd = dao.linkerEnd;
