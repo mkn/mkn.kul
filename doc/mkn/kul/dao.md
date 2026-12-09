@@ -120,3 +120,22 @@ DAOs, lists, optionals, entries and variants in turn, the rest copied. A member 
 mode (a fixed `text<T>` or `Inner<dao::written>`) is resolved too: its value set, its raw kept. An
 absent optional stays absent. `dao::initial<S>(v)` is a
 default in either stage. In YAML's flow style (`{n: ${x}}`) a property is quoted.
+
+## Command lines: `mkn/kul/dao/cli.hpp`
+
+`dao::cli::parse<D>(argc, argv)` fills a DAO whose `static auto options(auto& self)` lists each
+option's spelling beside its member: `cli::opt{'t', "threads", self.threads, "help"}`, one
+`cli::commands<E>{self.commands}` (bare words, an enum named in `dao::names<E>`, any order) and
+one `cli::rest{self.rest}` (the words after `--`). The member's type is the option's kind:
+
+| Member | Option |
+|---|---|
+| `bool` | a flag |
+| `cli::count` | a flag counted (`-vv`; `opt`'s `most` the times allowed) |
+| `std::optional<T>` | a required value: the rest of its cluster or the next word |
+| `cli::maybe<T>` | an optional value: the rest of its cluster or the next word only if a `T` (`-O2`, `-t 8`; `-t build` gives none) |
+| `cli::maybe<std::string>` | an optional string: the next word unless an option or a command, never a cluster's rest |
+
+Short options cluster: `-dtKa x` is `d`, `t`, `K` (their rest is no value of theirs) and `a`
+taking `x`. `-x=v` and `--name=v` always give a value. Errors (`dao::Exception`) name the
+argument: unknown ones, a value missing or of the wrong type, given too often, `=` on a flag.
