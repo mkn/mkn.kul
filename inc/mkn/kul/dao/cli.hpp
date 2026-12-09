@@ -258,7 +258,7 @@ inline auto mkn::kul::dao::cli::detail::set(maybe<std::string>& value, Given con
   }
   if (!g.attached && g.at + 1 < g.words.size()) {
     auto const& next = g.words[g.at + 1];
-    if (!next.empty() && next[0] != '-' && !g.is_command(next)) {
+    if ((next.empty() || next[0] != '-') && !g.is_command(next)) {
       value.value = g.words[++g.at];
       return Took::next;
     }

@@ -71,11 +71,11 @@ struct Found {
 //  nodes: a YAML sequence or any range of nodes (e.g. a file's root and its profiles). Throws
 //  Exception for a name not in nodes and for a cycle
 template <typename Nodes>
-Generator<YAML::Node> chain(Nodes const nodes, std::string const start, std::string const name_key,
+Generator<YAML::Node> chain(Nodes nodes, std::string const start, std::string const name_key,
                             std::function<std::string(YAML::Node const&)> const link);
 // link: the scalar of link_key, if any
 template <typename Nodes>
-Generator<YAML::Node> chain(Nodes const nodes, std::string const start,
+Generator<YAML::Node> chain(Nodes nodes, std::string const start,
                             std::string const name_key = "name",
                             std::string const link_key = "parent");
 
@@ -97,6 +97,11 @@ struct Args {};   // strings split as command line arguments (cli::asArgs)
 struct Entry {    // a map's key and its value
   std::string key;
   YAML::Node value;
+
+  // the same key of the same node (YAML::Node::is): Unique's comparison
+  friend bool operator==(Entry const& a, Entry const& b) {
+    return a.key == b.key && a.value.is(b.value);
+  }
 };
 struct Entries {};  // a map's entries, in order
 template <typename Pred>
@@ -155,7 +160,7 @@ auto const& unique_key(T const& t);
 }  // namespace mkn::kul::yaml::detail
 
 template <typename Nodes>
-auto mkn::kul::yaml::chain(Nodes const nodes, std::string const start, std::string const name_key,
+auto mkn::kul::yaml::chain(Nodes nodes, std::string const start, std::string const name_key,
                            std::function<std::string(YAML::Node const&)> const link)
     -> Generator<YAML::Node> {
   std::unordered_set<std::string> seen;
@@ -174,7 +179,7 @@ auto mkn::kul::yaml::chain(Nodes const nodes, std::string const start, std::stri
 }
 
 template <typename Nodes>
-auto mkn::kul::yaml::chain(Nodes const nodes, std::string const start, std::string const name_key,
+auto mkn::kul::yaml::chain(Nodes nodes, std::string const start, std::string const name_key,
                            std::string const link_key) -> Generator<YAML::Node> {
   return chain(nodes, start, name_key, [link_key](YAML::Node const& n) {
     return n[link_key] ? n[link_key].Scalar() : std::string{};
@@ -239,7 +244,7 @@ auto mkn::kul::yaml::operator|(Generator<Found<Origin>> found, Entries)
 }
 
 template <typename Origin, typename Pred>
-auto mkn::kul::yaml::operator|(Generator<Found<Origin, Entry>> entries, When<Pred> const when)
+auto mkn::kul::yaml::operator|(Generator<Found<Origin, Entry>> entries, When<Pred> when)
     -> Generator<Found<Origin, Entry>> {
   for (auto const& e : entries)
     if (when.pred(e.value.key)) co_yield e;

@@ -96,6 +96,7 @@ TEST(DaoCli, stringOptionalValues) {
   EXPECT_EQ(c.commands.size(), 1u);
   EXPECT_FALSE(parse({"-d", "-K"}).dep.value);
   EXPECT_EQ(parse({"-d=build"}).dep.value, "build");
+  EXPECT_EQ(parse({"-d", ""}).dep.value, "");  // an empty word is a value
 }
 
 TEST(DaoCli, countsAndRepeats) {

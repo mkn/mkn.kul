@@ -199,6 +199,14 @@ template <typename A, typename B>
 void settle(std::optional<A> const& from, std::optional<B>& to, auto const& resolve);
 template <typename A, typename B>
 void settle(std::vector<A> const& from, std::vector<B>& to, auto const& resolve);
+// a list or variant of plain values, the same type each side: copied (vector<bool>'s elements are
+//  proxies, an alternative need not be default constructible)
+template <typename T>
+  requires(not mkn::kul::dao::detail::composite<T>)
+void settle(std::vector<T> const& from, std::vector<T>& to, auto const& resolve);
+template <typename... Ts>
+  requires((not mkn::kul::dao::detail::composite<Ts>) && ...)
+void settle(std::variant<Ts...> const& from, std::variant<Ts...>& to, auto const& resolve);
 template <typename A, typename B>
 void settle(std::pair<std::string, A> const& from, std::pair<std::string, B>& to,
             auto const& resolve);
@@ -338,6 +346,19 @@ void mkn::kul::dao::detail::settle(std::variant<As...> const& from, std::variant
     ((from.index() == I ? settle(std::get<I>(from), to.template emplace<I>(), resolve) : void()),
      ...);
   }(std::index_sequence_for<As...>{});
+}
+
+template <typename T>
+  requires(not mkn::kul::dao::detail::composite<T>)
+void mkn::kul::dao::detail::settle(std::vector<T> const& from, std::vector<T>& to, auto const&) {
+  to = from;
+}
+
+template <typename... Ts>
+  requires((not mkn::kul::dao::detail::composite<Ts>) && ...)
+void mkn::kul::dao::detail::settle(std::variant<Ts...> const& from, std::variant<Ts...>& to,
+                                   auto const&) {
+  to = from;
 }
 
 template <mkn::kul::dao::Dao A, mkn::kul::dao::Dao B>

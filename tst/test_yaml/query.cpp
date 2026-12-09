@@ -8,6 +8,7 @@
 #include <functional>
 #include <initializer_list>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <variant>
 #include <vector>
@@ -151,6 +152,27 @@ profile:
   EXPECT_TRUE(
       (yaml::chain(doc["profile"], "a") | yaml::Extract{"name"} | yaml::Entries{} | yaml::Collect{})
           .empty());  // a scalar has no entries
+}
+
+TEST(YamlQuery, chainOverAView) {  // a filter view: not const iterable
+  std::vector<YAML::Node> all;
+  for (auto const& n : doc["profile"]) all.push_back(n);
+  auto profiles =
+      all | std::views::filter([](YAML::Node const& n) { return n["name"].IsDefined(); });
+  EXPECT_EQ(names(yaml::chain(profiles, "test")),
+            (std::vector<std::string>{"test", "lib", "base"}));
+}
+
+TEST(YamlQuery, entriesUniqueAndStatefulWhen) {
+  auto const settings = YAML::Load("{nix: a, win: b, bsd: c}");
+  auto const entries =
+      yaml::query(settings, "") | yaml::From<int>{} | yaml::Entries{} | yaml::Unique{};
+  EXPECT_EQ(entries.size(), 3u);
+  auto const first = yaml::query(settings, "") | yaml::From<int>{} | yaml::Entries{} |
+                     yaml::When{[n = 0](std::string const&) mutable { return ++n == 1; }} |
+                     yaml::Collect{};
+  ASSERT_EQ(first.size(), 1u);
+  EXPECT_EQ(first[0].value.key, "nix");
 }
 
 TEST(YamlQuery, escapedFilterKeys) {

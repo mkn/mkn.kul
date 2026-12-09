@@ -4,8 +4,10 @@
 #include "mkn/kul/dao.hpp"
 #include "mkn/kul/lang/compiler.hpp"
 
+#include <functional>
 #include <string>
 #include <type_traits>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -113,4 +115,30 @@ TEST(Dao, positionalOverload) {
   EXPECT_EQ(cut_end(2, 3), 5);
   EXPECT_EQ(cut_end(2), 3);
   EXPECT_EQ(cut_end(Cut{1, 1}), 2);
+}
+
+namespace {
+template <dao::Spec S = dao::val>
+struct PlainMembers {  // members with no text in them: copied by resolve
+  template <dao::Spec O>
+  using with = PlainMembers<O>;
+
+  std::vector<bool> flags = {};
+  std::variant<int, std::reference_wrapper<int>> value = 0;
+  dao::typed<S, int> n = dao::initial<S>(1);
+
+  static auto fields(auto& self) {
+    return std::tuple{dao::kv{"flags", self.flags}, dao::kv{"value", self.value},
+                      dao::kv{"n", self.n}};
+  }
+};
+}  // namespace
+
+TEST(Dao, resolveCopiesPlainMembers) {
+  int i = 7;
+  PlainMembers<dao::written> written{{true, false}, std::ref(i), dao::text<int>{"${n}", "x"}};
+  auto const resolved = dao::resolve(written, [](std::string const&) { return std::string{"3"}; });
+  EXPECT_EQ(resolved.flags, (std::vector<bool>{true, false}));
+  EXPECT_EQ(std::get<1>(resolved.value).get(), 7);
+  EXPECT_EQ(resolved.n, 3);
 }
