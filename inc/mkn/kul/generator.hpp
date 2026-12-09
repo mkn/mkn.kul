@@ -39,6 +39,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstddef>
 #include <exception>
 #include <iterator>
+#include <memory>  // IWYU pragma: keep: std::addressof's standard header
 #include <ranges>
 #include <utility>
 

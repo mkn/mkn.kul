@@ -94,6 +94,7 @@ bool uses_properties(std::string const& s);  // an unescaped ${
 template <typename T>
 void from(YAML::Node const& n, std::vector<T>& v, std::string const& where);
 void from(YAML::Node const& n, std::vector<std::string>& v, std::string const& where);
+void from(YAML::Node const& n, std::vector<bool>& v, std::string const& where);
 template <typename T>
 void from(YAML::Node const& n, std::optional<T>& o, std::string const& where);
 template <typename T>
@@ -252,6 +253,17 @@ inline void mkn::kul::dao::detail::from(YAML::Node const& n, std::vector<std::st
     from(n[i], v.emplace_back(), where + "[" + std::to_string(i) + "]");
 }
 
+inline void mkn::kul::dao::detail::from(YAML::Node const& n, std::vector<bool>& v,
+                                        std::string const& where) {
+  if (!n.IsSequence()) KEXCEPT(Exception, where + ": a list expected");
+  v.clear();
+  for (std::size_t i = 0; i < n.size(); ++i) {
+    bool b = false;  // emplace_back gives a proxy, not a bool&
+    from(n[i], b, where + "[" + std::to_string(i) + "]");
+    v.push_back(b);
+  }
+}
+
 template <typename T>
 void mkn::kul::dao::detail::from(YAML::Node const& n, std::optional<T>& o,
                                  std::string const& where) {
@@ -263,6 +275,8 @@ void mkn::kul::dao::detail::from(YAML::Node const& n, entries<T>& e, std::string
   if (!n.IsMap()) KEXCEPT(Exception, where + ": a map expected");
   e.clear();
   for (auto const& kv : n) {
+    if (!kv.first.IsScalar() && !kv.first.IsNull())
+      KEXCEPT(Exception, where + ": a key must be a value, not a list or a map");
     auto const key = kv.first.Scalar();
     for (auto const& had : e)
       if (had.first == key) KEXCEPT(Exception, where + ": duplicate key " + key);

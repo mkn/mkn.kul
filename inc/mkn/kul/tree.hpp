@@ -38,6 +38,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/generator.hpp"
 
 #include <algorithm>
+#include <cctype>  // IWYU pragma: keep: std::isalpha, on Windows
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -69,8 +70,9 @@ class Tree {
   explicit Tree(std::string_view pattern,
                 std::filesystem::path root = std::filesystem::current_path())
       : root_{std::move(root)} {
-    start_ = std::filesystem::path{pattern}.root_path();  // absolute: "/", "C:/", else empty
-    pattern.remove_prefix((std::min)(start_.string().size(), pattern.size()));
+    auto const start = absolute_start(pattern);
+    start_ = std::filesystem::path{std::string{start}};
+    pattern.remove_prefix(start.size());
     for (std::size_t from = 0; from <= pattern.size();) {
       auto const to = (std::min)(pattern.find('/', from), pattern.size());
       auto const part = pattern.substr(from, to - from);
@@ -94,6 +96,17 @@ class Tree {
   [[nodiscard]] Generator<TreeEntry> walk() const&& { return owned(*this); }
 
  private:
+  // absolute in the pattern's own '/' syntax: "/", or on Windows a drive "C:/"; else empty. Not
+  //  root_path(): on Windows it takes the backslash of a regex like \d+(x) for a separator
+  static std::string_view absolute_start(std::string_view const pattern) {
+#if defined(_WIN32)
+    if (pattern.size() > 2 && std::isalpha(static_cast<unsigned char>(pattern[0])) &&
+        pattern[1] == ':' && pattern[2] == '/')
+      return pattern.substr(0, 3);
+#endif
+    return pattern.starts_with('/') ? pattern.substr(0, 1) : std::string_view{};
+  }
+
   struct Part {
     std::string name;
     std::optional<std::regex> regex;
