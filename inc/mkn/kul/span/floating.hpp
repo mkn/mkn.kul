@@ -42,10 +42,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //   layout(gaps)                   each span moved into a new block, gaps[k] free slots after it
 //                                  plus its expected arrivals (as its tail room)
 // An empty span takes no slots. FloatingSpanView: the same over plain pointers (device copyable).
-//  Its steps (zero, reserve, layout) whole in an ops type: by its spec (where its memory is), the
-//  host's by default (floating_span_of), or given: elsewhere (a kernel, a stream) or nothing
+//  Its arrays in a memory type (HostMemory by default: its allocator, whether the host accesses
+//  it), its steps (zero, reserve, layout) whole in an ops type: the host's where the host accesses
+//  the memory, or given: elsewhere (a kernel, a stream) or nothing
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/meta.hpp"
 
 #include <array>
 #include <vector>
@@ -55,6 +57,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
+#include <concepts>
 
 namespace mkn::kul {
 
@@ -142,13 +145,16 @@ struct FloatingSpanView {
   }
 };
 
-// what a FloatingSpanLayout's steps work on: its spans, the arrivals expected per span, and its
-//  block's size (*capacity: layout sets it, when its step is done for one queued on a stream)
+// what a FloatingSpanLayout's steps work on: its spans, the arrivals expected per span, whether
+//  any are (*expected: none, a reserve has nothing to place), and its block's size (*capacity:
+//  layout sets it, when its step is done for one queued on a stream). The steps clear *expected
+//  once the arrivals are placed
 template <typename SIZE = std::uint32_t>
 struct FloatingSpanState {
   FloatingSpanView<SIZE> view;
   SIZE* arrivals = nullptr;
   std::size_t* capacity = nullptr;
+  bool* expected = nullptr;
 };
 
 // a FloatingSpanLayout's steps, each whole, on the host:
@@ -191,45 +197,67 @@ struct FloatingSpanHostOps {
   }
 };
 
-// where a FloatingSpanLayout's arrays (and the moves it gives) are: the host's memory by default
-enum class Memory : std::uint8_t { host, managed, device };
+// the memory a FloatingSpanLayout's arrays (and the moves it gives) are in, as a type:
+//   allocator<T>   their allocator
+//   local          it lives with the host (local memory the host does not access is invalid)
+//   accessible     the host dereferences it: the host's steps work on it, and the layout's own
+//                   reads (start, size, values, head_room, tail_room) and claims
+// Host memory by default. A library defines its others (mkn::gpu: unified memory, faulting or
+//  not, device memory) beside its allocators; memory the host does not access has its steps
+//  given, and its allocator constructs nothing (a resize does not touch it)
+template <typename M>
+concept FloatingSpanMemory = requires {
+  typename M::template allocator<std::uint32_t>;
+  { M::local } -> std::convertible_to<bool>;
+  { M::accessible } -> std::convertible_to<bool>;
+} && (static_cast<bool>(M::accessible) || !static_cast<bool>(M::local));
 
-struct FloatingSpanSpec {
-  Memory memory = Memory::host;
-  bool operator==(FloatingSpanSpec const&) const = default;
-};
-
-// a FloatingSpanLayout's allocator (allocator<T>) and steps (ops) for its spec: kul's the host's;
-//  a library with other memory (mkn::gpu: managed, device) specialises it for its spec, its steps
-//  kernels, queued on a stream, or nothing where its own kernels did them. Undefined otherwise: a
-//  spec no included library knows does not compile
-template <typename SIZE, FloatingSpanSpec spec>
-struct floating_span_of;
-
-template <typename SIZE, FloatingSpanSpec spec>
-  requires(spec.memory == Memory::host)
-struct floating_span_of<SIZE, spec> {
+struct HostMemory {
   template <typename T>
   using allocator = std::allocator<T>;
-  using ops = FloatingSpanHostOps<SIZE>;
+  static constexpr bool local = true;
+  static constexpr bool accessible = true;
 };
 
-// spec: where its arrays are, floating_span_of<SIZE, spec> their allocator and its steps' default.
-//  Ops: its steps (zero, reserve, layout), held (given at construction, ops() to change it: a
-//  stream). With managed memory kernels read the view, claim slots and carry out the moves
-template <typename SIZE = std::uint32_t, FloatingSpanSpec spec = {},
-          typename Ops = typename floating_span_of<SIZE, spec>::ops>
+// a FloatingSpanLayout's default steps for its memory: the host's where the host accesses it.
+//  Otherwise none: each step fails to compile once used, the layout's steps to be given (Ops) or
+//  this specialised for its memory
+template <typename SIZE, FloatingSpanMemory Memory>
+struct floating_span_ops {
+  static void zero(SIZE* /*p*/, std::size_t /*n*/) {
+    static_assert(dependent_false_v<Memory>, "memory the host does not access: give its zero");
+  }
+  template <typename Moves>
+  static bool reserve(FloatingSpanState<SIZE>& /*state*/, Moves& /*slides*/) {
+    static_assert(dependent_false_v<Memory>, "memory the host does not access: give its reserve");
+    return false;
+  }
+  template <typename Moves>
+  static void layout(FloatingSpanState<SIZE>& /*state*/, SIZE const* /*gaps*/, Moves& /*moves*/) {
+    static_assert(dependent_false_v<Memory>, "memory the host does not access: give its layout");
+  }
+};
+
+template <typename SIZE, FloatingSpanMemory Memory>
+  requires(static_cast<bool>(Memory::accessible))
+struct floating_span_ops<SIZE, Memory> : FloatingSpanHostOps<SIZE> {};
+
+// Memory: the memory its arrays are in (HostMemory by default). Ops: its steps (zero, reserve,
+//  layout), floating_span_ops for its memory by default, held (given at construction, ops() to
+//  change it: a stream). Kernels read the view, claim slots and carry out the moves
+template <typename SIZE = std::uint32_t, FloatingSpanMemory Memory = HostMemory,
+          typename Ops = floating_span_ops<SIZE, Memory>>
 class FloatingSpanLayout {
  public:
   template <typename T>
-  using vector_t = std::vector<T, typename floating_span_of<SIZE, spec>::template allocator<T>>;
+  using vector_t = std::vector<T, typename Memory::template allocator<T>>;
   using Move = FloatingSpanMove<SIZE>;
   using Moves = vector_t<Move>;
   using View = FloatingSpanView<SIZE>;
   using State = FloatingSpanState<SIZE>;
 
   FloatingSpanLayout(std::size_t const spans = 0, Ops ops = {}) : ops_{std::move(ops)} {
-    resize_(spans);
+    resize(spans);
   }
 
   [[nodiscard]] Ops& ops() { return ops_; }
@@ -246,20 +274,39 @@ class FloatingSpanLayout {
   [[nodiscard]] View view() {
     return {spans(), capacity_, starts_.data(), sizes_.data(), head_.data(), tail_.data()};
   }
-  [[nodiscard]] State state() { return {view(), arrivals_.data(), &capacity_}; }
+  [[nodiscard]] State state() { return {view(), arrivals_.data(), &capacity_, &expected_}; }
+
+  // spans spans, every one empty, no block (capacity 0), nothing expected. The new arrays made
+  //  before any is swapped in: an allocation that throws leaves the layout as it was
+  void resize(std::size_t const spans) {
+    std::array<vector_t<SIZE>, 5> arrays;
+    for (auto& v : arrays) {
+      v.resize(spans);
+      ops_.zero(v.data(), spans);
+    }
+    starts_.swap(arrays[0]);
+    sizes_.swap(arrays[1]);
+    head_.swap(arrays[2]);
+    tail_.swap(arrays[3]);
+    arrivals_.swap(arrays[4]);
+    capacity_ = 0;
+    expected_ = false;
+  }
 
   // n more arrivals for span k (throws std::length_error past what SIZE holds)
   void expect(std::size_t const k, std::size_t const n) {
     if (n > std::size_t{(std::numeric_limits<SIZE>::max)()} - arrivals_[k])
       throw std::length_error("FloatingSpanLayout::expect: arrivals past SIZE");
     arrivals_[k] += static_cast<SIZE>(n);
+    expected_ = expected_ || n > 0;
   }
 
   // room for the expected arrivals, each span's split between its head and tail room (the
   //  larger side first), an empty span placed in the room it has (its old place if it still
   //  fits). A span short of room has the spans after it slid along a slot at a time (cascading
   //  through max_slides of them): those moves appended to slides, in the order they are carried
-  //  out. Reservations not claimed yet stand (placed again with the new). False: some span is
+  //  out. Reservations not claimed yet stand (placed again with the new; nothing expected: as they
+  //  are, nothing walked). False: some span is
   //  short, the arrivals kept for layout() (the slides made stand: carry them out first). What
   //  the ops' reserve returns: the host's a bool
   decltype(auto) reserve(Moves& slides) {
@@ -293,15 +340,9 @@ class FloatingSpanLayout {
   [[nodiscard]] std::size_t tail_room(std::size_t const k) const { return tail_[k]; }
 
  private:
-  void resize_(std::size_t const spans) {
-    for (auto* v : {&starts_, &sizes_, &head_, &tail_, &arrivals_}) {
-      v->resize(spans);
-      ops_.zero(v->data(), spans);
-    }
-  }
-
   Ops ops_;
   std::size_t capacity_ = 0;
+  bool expected_ = false;
   vector_t<SIZE> starts_, sizes_, head_, tail_, arrivals_;
 };
 
@@ -313,6 +354,7 @@ bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& s
   auto* const starts = v.starts;
   auto* const sizes = v.sizes;
   auto* const arrivals = state.arrivals;
+  if (state.expected && !*state.expected) return true;  // nothing to place
   // reservations not claimed yet stand: arrivals again, placed with the new ones
   for (std::size_t c = 0; c < spans; ++c) {
     std::size_t const a = std::size_t{arrivals[c]} + v.head[c] + v.tail[c];
@@ -361,6 +403,7 @@ bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& s
     }
   }
   zero(arrivals, spans);
+  if (state.expected) *state.expected = false;
   return true;
 }
 
@@ -396,6 +439,7 @@ void FloatingSpanHostOps<SIZE>::layout(FloatingSpanState<SIZE>& state, SIZE cons
   }
   v.capacity = pos;
   *state.capacity = pos;
+  if (state.expected) *state.expected = false;
 }
 
 }  // namespace mkn::kul
