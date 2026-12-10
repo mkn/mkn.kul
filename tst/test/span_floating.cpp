@@ -9,6 +9,7 @@
 #include <tuple>
 #include <array>
 #include <vector>
+#include <span>
 #include <new>
 #include <limits>
 #include <stdexcept>
@@ -461,13 +462,15 @@ TEST(FloatingSpanLayout, expected_past_a_count) {
 }
 
 TEST(FloatingSpanLayout, spread_by_weight) {
-  std::array<double, 5> const weights{3, 1, 1, 1, 3};
+  std::array<double, 5> weights{3, 1, 1, 1, 3};
   std::array<std::uint32_t, 5> gaps{};
   mkn::kul::spread_by_weight(
-      10, gaps.size(), [&](auto const k) { return weights[k]; }, gaps.data());
+      mkn::kul::WeightedSpread<>{.total = 10, .weights = weights, .gaps = gaps});
   // running totals 3.33 4.44 5.56 6.67 10, rounded: 3 4 6 7 10
   EXPECT_EQ(gaps, (std::array<std::uint32_t, 5>{3, 1, 2, 1, 3}));
-  mkn::kul::spread_by_weight(10, gaps.size(), [](auto) { return 0.; }, gaps.data());
+  weights.fill(0);
+  mkn::kul::spread_by_weight(
+      mkn::kul::WeightedSpread<>{.total = 10, .weights = weights, .gaps = gaps});
   EXPECT_EQ(gaps, (std::array<std::uint32_t, 5>{}));  // no weight: none
 }
 

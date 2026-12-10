@@ -45,7 +45,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  gaps, its arrivals) and centres it there, a reserve splits its arrivals within its region and
 //  never slides a neighbour (each span's reserve its own: a thread a span on a device). An empty
 //  span takes no slots (packed).
-//   spread_by_weight               gaps: free slots spread over the spans by weight
+//   spread_by_weight(spread)       gaps: free slots spread over the spans by weight
 //   carry_out                      the moves over a column: slides within it, a layout's into a new
 //                                  one FloatingSpanView: the same over plain pointers (device
 //                                  copyable).
@@ -66,6 +66,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <algorithm>
 #include <cmath>
 #include <concepts>
+#include <span>
 #include <iterator>
 
 namespace mkn::kul {
@@ -175,18 +176,25 @@ struct FloatingSpanState {
   bool* regions_laid = nullptr;
 };
 
-// total free slots spread over n spans by weight (weight(k): a double, none negative, some
-//  positive): span k's the running total of the shares up to it rounded, less that before it
-//  (a span whose share is under 1 gets one now and then, not never), gaps[k] set
-template <typename SIZE, typename Weight>
-void spread_by_weight(std::size_t const total, std::size_t const n, Weight&& weight,
-                      SIZE* const gaps) {
+// total free slots spread over spans by weight (weights[k] span k's, none negative): span k's gap
+//  the running total of the shares up to it rounded, less that before it (a span whose share is
+//  under 1 gets one now and then, not never); no weight, no gaps. gaps as many as weights
+template <typename SIZE = std::uint32_t>
+struct WeightedSpread {
+  std::size_t total = 0;
+  std::span<double const> weights;
+  std::span<SIZE> gaps;
+};
+
+template <typename SIZE>
+void spread_by_weight(WeightedSpread<SIZE> const& spread) {
+  auto const& [total, weights, gaps] = spread;
   double sum = 0;
-  for (std::size_t k = 0; k < n; ++k) sum += weight(k);
+  for (auto const w : weights) sum += w;
   double running = 0;
   std::size_t given = 0;
-  for (std::size_t k = 0; k < n; ++k) {
-    if (sum > 0) running += static_cast<double>(total) * weight(k) / sum;
+  for (std::size_t k = 0; k < gaps.size(); ++k) {
+    if (sum > 0) running += static_cast<double>(total) * weights[k] / sum;
     auto const upto = static_cast<std::size_t>(std::llround(running));
     gaps[k] = static_cast<SIZE>(upto - given);
     given = upto;
