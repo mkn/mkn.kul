@@ -7,7 +7,7 @@ version: 0.3.2
 property:
   # dependency versions, only here: latest (master and latest the same), pinned to release tags by
   #  release.yml; CI on master builds master's: -P "$MKN_VERSIONS" (.github/workflows)
-  parse.yaml.version: latest
+  parse.yaml.version: 0.8.1
   clang.tidy.version: latest
   cpp.iwyu.version: latest
   clang.format.version: latest
