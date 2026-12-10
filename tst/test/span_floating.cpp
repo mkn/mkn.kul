@@ -468,9 +468,11 @@ TEST(FloatingSpanLayout, spread_by_weight) {
       mkn::kul::WeightedSpread<>{.total = 10, .weights = weights, .gaps = gaps});
   // running totals 3.33 4.44 5.56 6.67 10, rounded: 3 4 6 7 10
   EXPECT_EQ(gaps, (std::array<std::uint32_t, 5>{3, 1, 2, 1, 3}));
+  gaps.fill(0);
+  mkn::kul::spread_by_weight(10u, weights, gaps);  // the parameter set made on the fly
+  EXPECT_EQ(gaps, (std::array<std::uint32_t, 5>{3, 1, 2, 1, 3}));
   weights.fill(0);
-  mkn::kul::spread_by_weight(
-      mkn::kul::WeightedSpread<>{.total = 10, .weights = weights, .gaps = gaps});
+  mkn::kul::spread_by_weight(10u, weights, gaps);
   EXPECT_EQ(gaps, (std::array<std::uint32_t, 5>{}));  // no weight: none
 }
 

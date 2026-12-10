@@ -45,7 +45,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  gaps, its arrivals) and centres it there, a reserve splits its arrivals within its region and
 //  never slides a neighbour (each span's reserve its own: a thread a span on a device). An empty
 //  span takes no slots (packed).
-//   spread_by_weight(spread)       gaps: free slots spread over the spans by weight
+//   spread_by_weight(...)          gaps: free slots spread over the spans by weight
 //   carry_out                      the moves over a column: slides within it, a layout's into a new
 //                                  one FloatingSpanView: the same over plain pointers (device
 //                                  copyable).
@@ -55,6 +55,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/meta.hpp"
+#include "mkn/kul/dao.hpp"
 
 #include <array>
 #include <vector>
@@ -67,6 +68,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cmath>
 #include <concepts>
 #include <span>
+#include <ranges>
+#include <type_traits>
 #include <iterator>
 
 namespace mkn::kul {
@@ -178,13 +181,17 @@ struct FloatingSpanState {
 
 // total free slots spread over spans by weight (weights[k] span k's, none negative): span k's gap
 //  the running total of the shares up to it rounded, less that before it (a span whose share is
-//  under 1 gets one now and then, not never); no weight, no gaps. gaps as many as weights
+//  under 1 gets one now and then, not never); no weight, no gaps. gaps as many as weights. Also
+//  spread_by_weight(total, weights, gaps), the parameter set made from them
 template <typename SIZE = std::uint32_t>
 struct WeightedSpread {
   std::size_t total = 0;
   std::span<double const> weights;
   std::span<SIZE> gaps;
 };
+template <typename Weights, typename Gaps>
+WeightedSpread(std::size_t, Weights&&, Gaps&&)
+    -> WeightedSpread<std::ranges::range_value_t<std::remove_cvref_t<Gaps>>>;
 
 template <typename SIZE>
 void spread_by_weight(WeightedSpread<SIZE> const& spread) {
@@ -200,6 +207,7 @@ void spread_by_weight(WeightedSpread<SIZE> const& spread) {
     given = upto;
   }
 }
+MKN_KUL_DAO_FN(, spread_by_weight, WeightedSpread)
 
 // moves carried out over a column (its values contiguous: std::data): slides within it, in order
 //  (a slide's source and destination may overlap)
