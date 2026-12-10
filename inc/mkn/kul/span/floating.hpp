@@ -41,7 +41,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //   claim(k), take(k, n)           arrival slots, one at a time or n together
 //   layout(gaps)                   each span moved into a new block, gaps[k] free slots after it
 //                                  plus its expected arrivals (as its tail room)
-// An empty span takes no slots. FloatingSpanView: the same over plain pointers (device copyable).
+// Placed packed (as above) or in regions: a layout gives each span a region (its values, its
+//  gaps, its arrivals) and centres it there, a reserve splits its arrivals within its region and
+//  never slides a neighbour (each span's reserve its own: a thread a span on a device). An empty
+//  span takes no slots (packed).
+//   spread_by_weight               gaps: free slots spread over the spans by weight
+//   carry_out                      the moves over a column: slides within it, a layout's into a new
+//                                  one FloatingSpanView: the same over plain pointers (device
+//                                  copyable).
 //  Its arrays in a memory type (HostMemory by default: its allocator, whether the host accesses
 //  it), its steps (zero, reserve, layout) whole in an ops type: the host's where the host accesses
 //  the memory, or given: elsewhere (a kernel, a stream) or nothing
@@ -57,7 +64,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
+#include <cmath>
 #include <concepts>
+#include <iterator>
 
 namespace mkn::kul {
 
@@ -145,17 +154,63 @@ struct FloatingSpanView {
   }
 };
 
+// how a FloatingSpanLayout places its spans: packed (each after the last, arrivals in its tail
+//  room, neighbours slid for more) or in regions (each centred in its own region, arrivals split
+//  within it, no slides)
+enum class FloatingSpanPlacement : std::uint8_t { packed, regions };
+
 // what a FloatingSpanLayout's steps work on: its spans, the arrivals expected per span, whether
 //  any are (*expected: none, a reserve has nothing to place), and its block's size (*capacity:
 //  layout sets it, when its step is done for one queued on a stream). The steps clear *expected
-//  once the arrivals are placed
+//  once the arrivals are placed. Placed in regions: regions[k] where span k's region starts
+//  (regions[spans] the block's end), a layout's (*regions_laid: none before one)
 template <typename SIZE = std::uint32_t>
 struct FloatingSpanState {
   FloatingSpanView<SIZE> view;
   SIZE* arrivals = nullptr;
   std::size_t* capacity = nullptr;
   bool* expected = nullptr;
+  FloatingSpanPlacement placement = FloatingSpanPlacement::packed;
+  SIZE* regions = nullptr;
+  bool* regions_laid = nullptr;
 };
+
+// total free slots spread over n spans by weight (weight(k): a double, none negative, some
+//  positive): span k's the running total of the shares up to it rounded, less that before it
+//  (a span whose share is under 1 gets one now and then, not never), gaps[k] set
+template <typename SIZE, typename Weight>
+void spread_by_weight(std::size_t const total, std::size_t const n, Weight&& weight,
+                      SIZE* const gaps) {
+  double sum = 0;
+  for (std::size_t k = 0; k < n; ++k) sum += weight(k);
+  double running = 0;
+  std::size_t given = 0;
+  for (std::size_t k = 0; k < n; ++k) {
+    if (sum > 0) running += static_cast<double>(total) * weight(k) / sum;
+    auto const upto = static_cast<std::size_t>(std::llround(running));
+    gaps[k] = static_cast<SIZE>(upto - given);
+    given = upto;
+  }
+}
+
+// moves carried out over a column (its values contiguous: std::data): slides within it, in order
+//  (a slide's source and destination may overlap)
+template <typename Moves, typename Column>
+void carry_out(Moves const& moves, Column& column) {
+  auto* const p = std::data(column);
+  for (auto const& m : moves)
+    if (m.to < m.from)
+      std::copy(p + m.from, p + m.from + m.count, p + m.to);
+    else if (m.from < m.to)
+      std::copy_backward(p + m.from, p + m.from + m.count, p + m.to + m.count);
+}
+// a layout's moves from the old block's column into the new block's (sized for it)
+template <typename Moves, typename From, typename To>
+void carry_out(Moves const& moves, From const& from, To& to) {
+  auto const* const src = std::data(from);
+  auto* const dst = std::data(to);
+  for (auto const& m : moves) std::copy(src + m.from, src + m.from + m.count, dst + m.to);
+}
 
 // a FloatingSpanLayout's steps, each whole, on the host:
 //   zero(p, n)                       n values of a per span array zeroed
@@ -177,6 +232,22 @@ struct FloatingSpanHostOps {
   static void layout(FloatingSpanState<SIZE>& state, SIZE const* gaps, Moves& moves);
 
  private:
+  template <typename Moves>
+  static bool reserve_packed_(FloatingSpanState<SIZE>& state, Moves& slides);
+  static bool reserve_in_regions_(FloatingSpanState<SIZE>& state);
+  // reservations not claimed yet: arrivals again, placed with the new ones (throws past SIZE)
+  static void fold_reservations_(FloatingSpanState<SIZE>& state) {
+    auto const& v = state.view;
+    for (std::size_t c = 0; c < v.spans; ++c) {
+      std::size_t const a = std::size_t{state.arrivals[c]} + v.head[c] + v.tail[c];
+      if (a > std::size_t{(std::numeric_limits<SIZE>::max)()})
+        throw std::length_error("FloatingSpanLayout::reserve: arrivals past SIZE");
+      state.arrivals[c] = static_cast<SIZE>(a);
+    }
+    zero(v.head, v.spans);
+    zero(v.tail, v.spans);
+  }
+
   // the next non empty span after c slid up one slot into its free slot after it, making that
   //  free first by sliding the span after it (and so on, depth spans): a free slot after c
   template <typename Moves>
@@ -256,7 +327,11 @@ class FloatingSpanLayout {
   using View = FloatingSpanView<SIZE>;
   using State = FloatingSpanState<SIZE>;
 
-  FloatingSpanLayout(std::size_t const spans = 0, Ops ops = {}) : ops_{std::move(ops)} {
+  using Placement = FloatingSpanPlacement;
+
+  FloatingSpanLayout(std::size_t const spans = 0, Ops ops = {},
+                     Placement const placement = Placement::packed)
+      : ops_{std::move(ops)}, placement_{placement} {
     resize(spans);
   }
 
@@ -274,23 +349,32 @@ class FloatingSpanLayout {
   [[nodiscard]] View view() {
     return {spans(), capacity_, starts_.data(), sizes_.data(), head_.data(), tail_.data()};
   }
-  [[nodiscard]] State state() { return {view(), arrivals_.data(), &capacity_, &expected_}; }
+  [[nodiscard]] State state() {
+    return {view(),     arrivals_.data(), &capacity_,    &expected_,
+            placement_, regions_.data(),  &regions_laid_};
+  }
+  [[nodiscard]] Placement placement() const { return placement_; }
+  // where span k's region starts (k == spans(): the block's end), placed in regions after a layout
+  [[nodiscard]] std::size_t region(std::size_t const k) const { return regions_[k]; }
+  [[nodiscard]] bool regions_laid() const { return regions_laid_; }
 
   // spans spans, every one empty, no block (capacity 0), nothing expected. The new arrays made
   //  before any is swapped in: an allocation that throws leaves the layout as it was
   void resize(std::size_t const spans) {
-    std::array<vector_t<SIZE>, 5> arrays;
-    for (auto& v : arrays) {
-      v.resize(spans);
-      ops_.zero(v.data(), spans);
+    std::array<vector_t<SIZE>, 6> arrays;
+    for (std::size_t i = 0; i < arrays.size(); ++i) {
+      auto const n = i == 5 ? (placement_ == Placement::regions ? spans + 1 : 0) : spans;
+      arrays[i].resize(n);
+      ops_.zero(arrays[i].data(), n);
     }
     starts_.swap(arrays[0]);
     sizes_.swap(arrays[1]);
     head_.swap(arrays[2]);
     tail_.swap(arrays[3]);
     arrivals_.swap(arrays[4]);
+    regions_.swap(arrays[5]);
     capacity_ = 0;
-    expected_ = false;
+    expected_ = regions_laid_ = false;
   }
 
   // n more arrivals for span k (throws std::length_error past what SIZE holds)
@@ -302,13 +386,13 @@ class FloatingSpanLayout {
   }
 
   // room for the expected arrivals, each span's split between its head and tail room (the
-  //  larger side first), an empty span placed in the room it has (its old place if it still
-  //  fits). A span short of room has the spans after it slid along a slot at a time (cascading
-  //  through max_slides of them): those moves appended to slides, in the order they are carried
-  //  out. Reservations not claimed yet stand (placed again with the new; nothing expected: as they
-  //  are, nothing walked). False: some span is
-  //  short, the arrivals kept for layout() (the slides made stand: carry them out first). What
-  //  the ops' reserve returns: the host's a bool
+  //  larger side first). Packed: an empty span placed in the room it has (its old place if it
+  //  still fits); a span short of room has the spans after it slid along a slot at a time
+  //  (cascading through max_slides of them): those moves appended to slides, in the order they
+  //  are carried out. In regions: within each span's region, nothing slid (no regions laid yet:
+  //  short). Reservations not claimed yet stand (placed again with the new; nothing expected: as
+  //  they are, nothing walked). False: some span is short, the arrivals kept for layout() (the
+  //  slides made stand: carry them out first). What the ops' reserve returns: the host's a bool
   decltype(auto) reserve(Moves& slides) {
     auto s = state();
     return ops_.reserve(s, slides);
@@ -316,7 +400,9 @@ class FloatingSpanLayout {
 
   // the spans laid out in a new block (capacity() its size after): each after the last, gaps[k]
   //  free slots after it (nullptr: none) plus its expected arrivals and unclaimed reservations,
-  //  those its tail room (throws std::length_error, unchanged, if the block passes SIZE). Returns
+  //  those its tail room (throws std::length_error, unchanged, if the block passes SIZE). In
+  //  regions: each span's region all of those, the span centred in it, its arrivals then reserved
+  //  in it (reserve). Returns
   //  the moves of the non empty spans from the old block into the new one: appended to moves
   //  (the caller's, what ops queuing the step fill when it runs), else returned
   decltype(auto) layout(Moves& moves, SIZE const* const gaps = nullptr) {
@@ -341,29 +427,56 @@ class FloatingSpanLayout {
 
  private:
   Ops ops_;
+  Placement placement_ = Placement::packed;
   std::size_t capacity_ = 0;
-  bool expected_ = false;
-  vector_t<SIZE> starts_, sizes_, head_, tail_, arrivals_;
+  bool expected_ = false, regions_laid_ = false;
+  vector_t<SIZE> starts_, sizes_, head_, tail_, arrivals_, regions_;
 };
 
 template <typename SIZE>
 template <typename Moves>
 bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& slides) {
+  if (state.expected && !*state.expected) return true;  // nothing to place
+  if (state.placement == FloatingSpanPlacement::regions) return reserve_in_regions_(state);
+  return reserve_packed_(state, slides);
+}
+
+template <typename SIZE>
+bool FloatingSpanHostOps<SIZE>::reserve_in_regions_(FloatingSpanState<SIZE>& state) {
+  auto const& v = state.view;
+  auto const* const regions = state.regions;
+  auto* const arrivals = state.arrivals;
+  if (!state.regions_laid || !*state.regions_laid) return false;
+  fold_reservations_(state);
+  // the free slots before span c in its region, after it
+  auto const free = [&](std::size_t const c) {
+    std::size_t const start = v.starts[c], end = start + v.sizes[c];
+    return std::array<std::size_t, 2>{start - regions[c], std::size_t{regions[c + 1]} - end};
+  };
+  for (std::size_t c = 0; c < v.spans; ++c) {  // checked first: short, nothing reserved
+    auto const [head, tail] = free(c);
+    if (arrivals[c] > head + tail) return false;
+  }
+  for (std::size_t c = 0; c < v.spans; ++c) {
+    auto const [head, tail] = free(c);
+    auto const [h, t] = split_arrivals(arrivals[c], head, tail);
+    v.head[c] = static_cast<SIZE>(h);
+    v.tail[c] = static_cast<SIZE>(t);
+  }
+  zero(arrivals, v.spans);
+  if (state.expected) *state.expected = false;
+  return true;
+}
+
+template <typename SIZE>
+template <typename Moves>
+bool FloatingSpanHostOps<SIZE>::reserve_packed_(FloatingSpanState<SIZE>& state, Moves& slides) {
   auto const& v = state.view;
   std::size_t const spans = v.spans;
   auto* const starts = v.starts;
   auto* const sizes = v.sizes;
   auto* const arrivals = state.arrivals;
-  if (state.expected && !*state.expected) return true;  // nothing to place
-  // reservations not claimed yet stand: arrivals again, placed with the new ones
-  for (std::size_t c = 0; c < spans; ++c) {
-    std::size_t const a = std::size_t{arrivals[c]} + v.head[c] + v.tail[c];
-    if (a > std::size_t{(std::numeric_limits<SIZE>::max)()})
-      throw std::length_error("FloatingSpanLayout::reserve: arrivals past SIZE");
-    arrivals[c] = static_cast<SIZE>(a);
-  }
-  zero(v.head, spans);
-  zero(v.tail, spans);
+  fold_reservations_(state);
   auto const short_of_room = [&]() {
     zero(v.head, spans);
     zero(v.tail, spans);
@@ -427,6 +540,27 @@ void FloatingSpanHostOps<SIZE>::layout(FloatingSpanState<SIZE>& state, SIZE cons
       throw std::length_error("FloatingSpanLayout::layout: the block past SIZE");
   }
   moves.reserve(moves.size() + v.spans);
+  if (state.placement == FloatingSpanPlacement::regions) {
+    std::size_t pos = 0;
+    for (std::size_t k = 0; k < v.spans; ++k) {
+      std::size_t const n = v.sizes[k], r = room(k);
+      std::size_t const region = n + r + (gaps ? std::size_t{gaps[k]} : 0);
+      auto const start = static_cast<SIZE>(pos + (region - n) / 2);
+      if (n > 0) moves.push_back({v.starts[k], start, static_cast<SIZE>(n)});
+      state.regions[k] = static_cast<SIZE>(pos);
+      v.starts[k] = start;
+      v.head[k] = v.tail[k] = 0;
+      arrivals[k] = static_cast<SIZE>(r);
+      pos += region;
+    }
+    state.regions[v.spans] = static_cast<SIZE>(pos);
+    v.capacity = pos;
+    *state.capacity = pos;
+    *state.regions_laid = true;
+    if (state.expected) *state.expected = true;
+    [[maybe_unused]] bool const fits = reserve_in_regions_(state);  // each region holds its own
+    return;
+  }
   std::size_t pos = 0;
   for (std::size_t k = 0; k < v.spans; ++k) {
     std::size_t const n = v.sizes[k], r = room(k);
