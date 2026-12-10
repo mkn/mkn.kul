@@ -444,7 +444,7 @@ TEST(FloatingSpanLayout, resize_throws) {
 
 TEST(FloatingSpanLayout, expected_past_a_count) {
   mkn::kul::FloatingSpanLayout<std::size_t> l(2);
-  l.expect(0, std::numeric_limits<std::size_t>::max());
+  l.expect(0, (std::numeric_limits<std::size_t>::max)());
   l.expect(1, 1);  // a total would wrap to 0: nothing expected
   decltype(l)::Moves slides;
   EXPECT_FALSE(l.reserve(slides));  // short: no block
