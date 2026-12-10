@@ -297,10 +297,16 @@ class Dir : public fsys::Item {
   static inline std::optional<std::string> REAL_OR_NULL(std::string const& s)
       KTHROW(fsys::Exception);
 
+  // the paths a line lists, as written (a settings file's or project file's value), each with
+  //  local_separators: whitespace separates, "..." / '...' group (literal inside), "\ " outside
+  //  quotes is a space, any other backslash is the path's (C:\SDK\lib). Not cli::asArgs: that is
+  //  for command lines, where a backslash escapes
+  static inline std::vector<std::string> PARSE_LIST(std::string const& s) KTHROW(fsys::Exception);
+
 #ifdef _WIN32
   static std::string SEP() { return std::string("\\"); }
 #else
-  static const std::string SEP() { return std::string("/"); }
+  static std::string const SEP() { return std::string("/"); }
 #endif
   friend class File;
 
@@ -488,6 +494,36 @@ inline std::optional<std::string> mkn::kul::Dir::REAL_OR_NULL(std::string const&
 inline std::string mkn::kul::Dir::REAL(std::string const& s) KTHROW(fsys::Exception) {
   if (auto r = REAL_OR_NULL(s)) return *r;
   KEXCEPT(fsys::Exception, "Item: \"" + s + "\" does not exist");
+}
+
+inline std::vector<std::string> mkn::kul::Dir::PARSE_LIST(std::string const& s)
+    KTHROW(fsys::Exception) {
+  std::vector<std::string> out;
+  std::string cur;
+  char quote = 0;
+  auto const push = [&]() {
+    if (cur.size()) out.push_back(fsys::local_separators(cur));
+    cur.clear();
+  };
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    char const c = s[i];
+    if (quote) {
+      if (c == quote)
+        quote = 0;
+      else
+        cur += c;
+    } else if (c == '\\' && i + 1 < s.size() && s[i + 1] == ' ')
+      cur += s[++i];
+    else if (c == '"' || c == '\'')
+      quote = c;
+    else if (c == ' ' || c == '\t')
+      push();
+    else
+      cur += c;
+  }
+  if (quote) KEXCEPT(fsys::Exception, "Unclosed quote in: " + s);
+  push();
+  return out;
 }
 
 inline bool mkn::kul::File::is() const {
