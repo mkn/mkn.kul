@@ -9,6 +9,8 @@
 #include <tuple>
 #include <array>
 #include <vector>
+#include <new>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <cstddef>
@@ -393,4 +395,57 @@ TEST(FloatingSpanLayout, past_size) {
   EXPECT_THROW(std::ignore = l.layout(), std::length_error);  // 301 slots: starts past 255
   EXPECT_EQ(l.capacity(), 0u);                                // unchanged
   EXPECT_EQ(l.start(2), 0u);
+}
+
+// the review's cases: flags of other types than bool; a resize that throws; arrivals expected
+//  past what a counter of them would hold
+struct IntFlags {
+  template <typename T>
+  using allocator = std::allocator<T>;
+  static constexpr int local = 0;
+  static constexpr int accessible = 1;
+};
+static_assert(mkn::kul::FloatingSpanMemory<IntFlags>);
+static_assert(std::is_base_of_v<mkn::kul::FloatingSpanHostOps<>,
+                                mkn::kul::floating_span_ops<std::uint32_t, IntFlags>>);
+
+template <typename T>
+struct Failing : std::allocator<T> {
+  static inline std::size_t left = 1000;  // allocations before one throws
+  Failing() = default;
+  template <typename U>
+  Failing(Failing<U> const&) {}
+  template <typename U>
+  struct rebind {
+    using other = Failing<U>;
+  };
+  T* allocate(std::size_t const n) {
+    if (left == 0) throw std::bad_alloc{};
+    --left;
+    return std::allocator<T>::allocate(n);
+  }
+};
+struct FailingMemory : mkn::kul::HostMemory {
+  template <typename T>
+  using allocator = Failing<T>;
+};
+
+TEST(FloatingSpanLayout, resize_throws) {
+  mkn::kul::FloatingSpanLayout<std::uint32_t, FailingMemory> l(1);
+  l.expect(0, 2);
+  std::ignore = l.layout();
+  Failing<std::uint32_t>::left = 2;  // the third array's allocation throws
+  EXPECT_THROW(l.resize(2), std::bad_alloc);
+  Failing<std::uint32_t>::left = 1000;
+  EXPECT_EQ(l.spans(), 1u);  // as it was
+  EXPECT_EQ(l.capacity(), 2u);
+  EXPECT_EQ(l.tail_room(0), 2u);
+}
+
+TEST(FloatingSpanLayout, expected_past_a_count) {
+  mkn::kul::FloatingSpanLayout<std::size_t> l(2);
+  l.expect(0, std::numeric_limits<std::size_t>::max());
+  l.expect(1, 1);  // a total would wrap to 0: nothing expected
+  decltype(l)::Moves slides;
+  EXPECT_FALSE(l.reserve(slides));  // short: no block
 }

@@ -145,16 +145,16 @@ struct FloatingSpanView {
   }
 };
 
-// what a FloatingSpanLayout's steps work on: its spans, the arrivals expected per span, their
-//  total (*expected: none, a reserve has nothing to place), and its block's size (*capacity:
-//  layout sets it, when its step is done for one queued on a stream). The steps zero *expected
+// what a FloatingSpanLayout's steps work on: its spans, the arrivals expected per span, whether
+//  any are (*expected: none, a reserve has nothing to place), and its block's size (*capacity:
+//  layout sets it, when its step is done for one queued on a stream). The steps clear *expected
 //  once the arrivals are placed
 template <typename SIZE = std::uint32_t>
 struct FloatingSpanState {
   FloatingSpanView<SIZE> view;
   SIZE* arrivals = nullptr;
   std::size_t* capacity = nullptr;
-  std::size_t* expected = nullptr;
+  bool* expected = nullptr;
 };
 
 // a FloatingSpanLayout's steps, each whole, on the host:
@@ -210,7 +210,7 @@ concept FloatingSpanMemory = requires {
   typename M::template allocator<std::uint32_t>;
   { M::local } -> std::convertible_to<bool>;
   { M::accessible } -> std::convertible_to<bool>;
-} && (M::accessible || !M::local);
+} && (static_cast<bool>(M::accessible) || !static_cast<bool>(M::local));
 
 struct HostMemory {
   template <typename T>
@@ -239,7 +239,7 @@ struct floating_span_ops {
 };
 
 template <typename SIZE, FloatingSpanMemory Memory>
-  requires(Memory::accessible)
+  requires(static_cast<bool>(Memory::accessible))
 struct floating_span_ops<SIZE, Memory> : FloatingSpanHostOps<SIZE> {};
 
 // Memory: the memory its arrays are in (HostMemory by default). Ops: its steps (zero, reserve,
@@ -276,13 +276,21 @@ class FloatingSpanLayout {
   }
   [[nodiscard]] State state() { return {view(), arrivals_.data(), &capacity_, &expected_}; }
 
-  // spans spans, every one empty, no block (capacity 0), nothing expected
+  // spans spans, every one empty, no block (capacity 0), nothing expected. The new arrays made
+  //  before any is swapped in: an allocation that throws leaves the layout as it was
   void resize(std::size_t const spans) {
-    for (auto* v : {&starts_, &sizes_, &head_, &tail_, &arrivals_}) {
-      v->resize(spans);
-      ops_.zero(v->data(), spans);
+    std::array<vector_t<SIZE>, 5> arrays;
+    for (auto& v : arrays) {
+      v.resize(spans);
+      ops_.zero(v.data(), spans);
     }
-    capacity_ = expected_ = 0;
+    starts_.swap(arrays[0]);
+    sizes_.swap(arrays[1]);
+    head_.swap(arrays[2]);
+    tail_.swap(arrays[3]);
+    arrivals_.swap(arrays[4]);
+    capacity_ = 0;
+    expected_ = false;
   }
 
   // n more arrivals for span k (throws std::length_error past what SIZE holds)
@@ -290,7 +298,7 @@ class FloatingSpanLayout {
     if (n > std::size_t{(std::numeric_limits<SIZE>::max)()} - arrivals_[k])
       throw std::length_error("FloatingSpanLayout::expect: arrivals past SIZE");
     arrivals_[k] += static_cast<SIZE>(n);
-    expected_ += n;
+    expected_ = expected_ || n > 0;
   }
 
   // room for the expected arrivals, each span's split between its head and tail room (the
@@ -333,7 +341,8 @@ class FloatingSpanLayout {
 
  private:
   Ops ops_;
-  std::size_t capacity_ = 0, expected_ = 0;
+  std::size_t capacity_ = 0;
+  bool expected_ = false;
   vector_t<SIZE> starts_, sizes_, head_, tail_, arrivals_;
 };
 
@@ -345,7 +354,7 @@ bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& s
   auto* const starts = v.starts;
   auto* const sizes = v.sizes;
   auto* const arrivals = state.arrivals;
-  if (state.expected && *state.expected == 0) return true;  // nothing to place
+  if (state.expected && !*state.expected) return true;  // nothing to place
   // reservations not claimed yet stand: arrivals again, placed with the new ones
   for (std::size_t c = 0; c < spans; ++c) {
     std::size_t const a = std::size_t{arrivals[c]} + v.head[c] + v.tail[c];
@@ -394,7 +403,7 @@ bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& s
     }
   }
   zero(arrivals, spans);
-  if (state.expected) *state.expected = 0;
+  if (state.expected) *state.expected = false;
   return true;
 }
 
@@ -430,7 +439,7 @@ void FloatingSpanHostOps<SIZE>::layout(FloatingSpanState<SIZE>& state, SIZE cons
   }
   v.capacity = pos;
   *state.capacity = pos;
-  if (state.expected) *state.expected = 0;
+  if (state.expected) *state.expected = false;
 }
 
 }  // namespace mkn::kul
