@@ -47,6 +47,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <algorithm>
 #include <concepts>
 #include <cstdint>
+#include <cctype>
 #include <vector>
 #include <optional>
 #include <cstdio>
@@ -161,6 +162,13 @@ MKN_KUL_FN_SIG_RET inline std::string local_separators(std::string s);
 // local_separators
 MKN_KUL_FN_SIG_RET inline std::string locl(std::string s) { return local_separators(std::move(s)); }
 
+// the paths a line lists, as written (a settings file's or project file's value), each with
+//  local_separators: whitespace separates, "..." / '...' group (literal inside), "\ " outside
+//  quotes is a space, any other backslash is a separator (C:\SDK\lib). Not cli::asArgs: that is
+//  for command lines, where a backslash escapes
+MKN_KUL_FN_SIG_RET inline std::vector<std::string> parse_list(std::string const& s)
+    KTHROW(Exception);
+
 namespace detail {
 // for a shell, spaces escaped on nix and backslashes doubled on Windows
 inline std::string esc(std::string s);
@@ -269,12 +277,10 @@ class Dir : public fsys::Item {
   inline bool mk() const;
   inline bool root() const;
 
-  std::string const join(std::string const& s) const {
+  std::string join(std::string const& s) const {
     return _p.size() == 0 ? s : root() ? path() + s : JOIN(path(), s);
   }
-  std::string const name() const {
-    return root() ? path() : path().substr(path().rfind(SEP()) + 1);
-  }
+  std::string name() const { return root() ? path() : path().substr(path().rfind(SEP()) + 1); }
   std::string const& path() const { return _p; }
 
   std::string esc() const { return ESC(path()); }
@@ -297,10 +303,15 @@ class Dir : public fsys::Item {
   static inline std::optional<std::string> REAL_OR_NULL(std::string const& s)
       KTHROW(fsys::Exception);
 
+  // fsys::parse_list: directories a line lists
+  static std::vector<std::string> PARSE_LIST(std::string const& s) KTHROW(fsys::Exception) {
+    return fsys::parse_list(s);
+  }
+
 #ifdef _WIN32
   static std::string SEP() { return std::string("\\"); }
 #else
-  static const std::string SEP() { return std::string("/"); }
+  static std::string SEP() { return std::string("/"); }
 #endif
   friend class File;
 
@@ -344,6 +355,11 @@ class File : public fsys::Item {
   Dir _d;
 
  public:
+  // fsys::parse_list: files a line lists
+  static std::vector<std::string> PARSE_LIST(std::string const& s) KTHROW(fsys::Exception) {
+    return fsys::parse_list(s);
+  }
+
   File() : _n(), _d() {}
   File(std::string const& n, bool m = false) : _n(Dir::LOCL(n)) {
     // _d starts empty so is() stats _n as-given (Dir::join returns it unprefixed),
@@ -488,6 +504,35 @@ inline std::optional<std::string> mkn::kul::Dir::REAL_OR_NULL(std::string const&
 inline std::string mkn::kul::Dir::REAL(std::string const& s) KTHROW(fsys::Exception) {
   if (auto r = REAL_OR_NULL(s)) return *r;
   KEXCEPT(fsys::Exception, "Item: \"" + s + "\" does not exist");
+}
+
+inline std::vector<std::string> mkn::kul::fsys::parse_list(std::string const& s) KTHROW(Exception) {
+  std::vector<std::string> out;
+  std::string cur;
+  char quote = 0;
+  auto const push = [&]() {
+    if (cur.size()) out.push_back(local_separators(cur));
+    cur.clear();
+  };
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    char const c = s[i];
+    if (quote) {
+      if (c == quote)
+        quote = 0;
+      else
+        cur += c;
+    } else if (c == '\\' && i + 1 < s.size() && s[i + 1] == ' ')
+      cur += s[++i];
+    else if (c == '"' || c == '\'')
+      quote = c;
+    else if (std::isspace(static_cast<unsigned char>(c)))
+      push();
+    else
+      cur += c;
+  }
+  if (quote) KEXCEPT(Exception, "Unclosed quote in: " + s);
+  push();
+  return out;
 }
 
 inline bool mkn::kul::File::is() const {

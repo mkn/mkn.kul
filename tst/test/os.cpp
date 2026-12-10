@@ -275,3 +275,33 @@ TEST(OperatingSystemTests, UserHome) {
   EXPECT_EQ(mkn::kul::user::home("app"), home / ".app");
 #endif
 }
+
+TEST(OperatingSystemTests, DirParseList) {
+  using mkn::kul::Dir;
+  auto const L = [](std::vector<std::string> v) {  // as written, then local separators
+    for (auto& s : v) s = mkn::kul::fsys::local_separators(s);
+    return v;
+  };
+  using V = std::vector<std::string>;
+  EXPECT_EQ(Dir::PARSE_LIST(""), V{});
+  EXPECT_EQ(Dir::PARSE_LIST(" \t "), V{});
+  EXPECT_EQ(Dir::PARSE_LIST("a  b\tc"), L({"a", "b", "c"}));
+  EXPECT_EQ(Dir::PARSE_LIST("a\nb\r\nc\fd\ve"), L({"a", "b", "c", "d", "e"}));
+  EXPECT_EQ(Dir::PARSE_LIST("\"a\nb\""), L({"a\nb"}));
+  EXPECT_EQ(Dir::PARSE_LIST("\"lib dir\" plain 'x y' \"\""), L({"lib dir", "plain", "x y"}));
+  EXPECT_EQ(Dir::PARSE_LIST("lib\\ dir C:/Program\\ Files/SDK"),
+            L({"lib dir", "C:/Program Files/SDK"}));
+  EXPECT_EQ(Dir::PARSE_LIST("C:\\SDK\\lib \\\\server\\share"),
+            L({"C:\\SDK\\lib", "\\\\server\\share"}));
+  EXPECT_EQ(Dir::PARSE_LIST("\"C:\\Program Files\\SDK\\\" a/b"),
+            L({"C:\\Program Files\\SDK\\", "a/b"}));
+  EXPECT_EQ(Dir::PARSE_LIST("pre\"mid dle\"post"), L({"premid dlepost"}));
+  EXPECT_THROW(Dir::PARSE_LIST("\"open"), mkn::kul::fsys::Exception);
+}
+
+TEST(OperatingSystemTests, FileParseList) {  // Dir's: one fsys::parse_list
+  using V = std::vector<std::string>;
+  EXPECT_EQ(mkn::kul::File::PARSE_LIST("foo \"a b/libbar.a\" C:\\x\\baz.lib"),
+            (V{"foo", mkn::kul::fsys::local_separators("a b/libbar.a"),
+               mkn::kul::fsys::local_separators("C:\\x\\baz.lib")}));
+}

@@ -48,7 +48,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 namespace mkn::kul::this_thread {
 
-inline std::string const id() {
+inline std::string id() {
   std::ostringstream os;
   os << std::hex << std::hash<std::thread::id>()(std::this_thread::get_id());
   return os.str();
