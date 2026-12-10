@@ -34,10 +34,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Span: a view of contiguous values. SpanSet: a view of spans anywhere in memory. owned_span,
 //  owned_span_set: shared views of memory something keeps alive (an allocation of their own, or
 //  memory owned elsewhere), one block carved into spans for the set. NestedSpanSet: a tree of spans
-//  over one block (NestedSpanLayout), owned_nested_span_set its owning form
+//  over one block (NestedSpanLayout), owned_nested_span_set its owning form. FloatingSpanLayout:
+//  spans in one block growing into the free slots around them, laid out again when one runs out
 
-#include "mkn/kul/span/set.hpp"     // IWYU pragma: export
-#include "mkn/kul/span/span.hpp"    // IWYU pragma: export
-#include "mkn/kul/span/nested.hpp"  // IWYU pragma: export
+#include "mkn/kul/span/set.hpp"       // IWYU pragma: export
+#include "mkn/kul/span/floating.hpp"  // IWYU pragma: export
+#include "mkn/kul/span/span.hpp"      // IWYU pragma: export
+#include "mkn/kul/span/nested.hpp"    // IWYU pragma: export
 
 #endif /* MKN_KUL_SPAN_HPP_ */

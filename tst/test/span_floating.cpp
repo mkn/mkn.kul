@@ -1,0 +1,359 @@
+
+#include "test_common.hpp"
+
+#include "mkn/kul/span/floating.hpp"
+
+#include <memory>
+#include <functional>
+#include <random>
+#include <tuple>
+#include <array>
+#include <vector>
+#include <stdexcept>
+#include <utility>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+
+namespace {
+using Layout = mkn::kul::FloatingSpanLayout<>;
+using Move = Layout::Move;
+using Moves = Layout::Moves;
+static_assert(std::is_trivially_copyable_v<Layout::View>);  // a kernel's capture
+
+// the values the layout places: each slot its span's id, -1 free; moves carried out as an owner
+//  of columns would
+struct Block {
+  std::vector<int> slots;
+  void layout(Moves const& moves, std::size_t const capacity) {
+    std::vector<int> next(capacity, -1);
+    for (auto const& m : moves)
+      for (std::size_t i = 0; i < m.count; ++i) next[m.to + i] = slots[m.from + i];
+    slots = next;
+  }
+  void slide(Moves const& moves) {
+    for (auto const& m : moves)
+      for (std::size_t i = 0; i < m.count; ++i)
+        slots[m.to + i] = slots[m.from + i], slots[m.from + i] = -1;
+  }
+  void check(Layout const& l) const {
+    ASSERT_EQ(slots.size(), l.capacity());
+    std::size_t used = 0;
+    for (auto const s : slots) used += s >= 0;
+    EXPECT_EQ(used, l.values());
+    for (std::size_t k = 0; k < l.spans(); ++k)
+      for (std::size_t i = l.start(k); i < l.start(k) + l.size(k); ++i)
+        EXPECT_EQ(slots[i], static_cast<int>(k)) << i;
+  }
+};
+
+// sizes[k] values in span k, gaps[k] free slots after each
+Layout filled(Block& b, std::vector<std::uint32_t> const& sizes,
+              std::vector<std::uint32_t> const& gaps) {
+  Layout l(sizes.size());
+  for (std::size_t k = 0; k < sizes.size(); ++k) l.expect(k, sizes[k]);
+  Moves slides;
+  EXPECT_FALSE(l.reserve(slides));  // no block yet
+  {
+    auto const moves = l.layout();  // capacity() after it
+    b.layout(moves, l.capacity());
+  }
+  for (std::size_t k = 0; k < sizes.size(); ++k)
+    for (std::size_t i = 0; i < sizes[k]; ++i) b.slots[l.claim(k)] = static_cast<int>(k);
+  {
+    auto const moves = l.layout(gaps.data());  // capacity() after it
+    b.layout(moves, l.capacity());
+  }
+  return l;
+}
+}  // namespace
+
+TEST(FloatingSpanLayout, split_arrivals) {
+  EXPECT_EQ(mkn::kul::split_arrivals(3, 4, 4), (std::array<std::size_t, 2>{2, 1}));
+  EXPECT_EQ(mkn::kul::split_arrivals(3, 0, 4), (std::array<std::size_t, 2>{0, 3}));
+  EXPECT_EQ(mkn::kul::split_arrivals(3, 5, 0), (std::array<std::size_t, 2>{3, 0}));
+  EXPECT_EQ(mkn::kul::split_arrivals(4, 1, 6), (std::array<std::size_t, 2>{0, 4}));
+}
+
+TEST(FloatingSpanLayout, laid_out_from_empty) {
+  Block b;
+  auto const l = filled(b, {3, 0, 2, 0}, {2, 2, 2, 2});
+  EXPECT_EQ(l.capacity(), 13u);
+  EXPECT_EQ(l.start(0), 0u);
+  EXPECT_EQ(l.start(2), 7u);
+  b.check(l);
+}
+
+TEST(FloatingSpanLayout, arrivals_in_head_and_tail_room) {
+  Block b;
+  auto l = filled(b, {3, 0, 2, 0}, {2, 2, 2, 2});
+  l.expect(2, 3);
+  Moves slides;
+  ASSERT_TRUE(l.reserve(slides));
+  EXPECT_TRUE(slides.empty());
+  EXPECT_EQ(l.head_room(2), 2u);  // 4 free before, 4 after: the even split
+  EXPECT_EQ(l.tail_room(2), 1u);
+  auto const t = l.take(2, 3);
+  for (std::size_t i = 0; i < t.head_n; ++i) b.slots[t.head_at + i] = 2;
+  for (std::size_t i = 0; i < t.tail_n; ++i) b.slots[t.tail_at + i] = 2;
+  EXPECT_EQ(l.size(2), 5u);
+  b.check(l);
+  l.expect(1, 2);  // an empty span: its place in the room it has
+  ASSERT_TRUE(l.reserve(slides));
+  b.slots[l.claim(1)] = 1, b.slots[l.claim(1)] = 1;
+  b.check(l);
+}
+
+TEST(FloatingSpanLayout, neighbours_slid) {
+  Block b;
+  auto l = filled(b, {2, 2, 2}, {0, 0, 3});
+  l.expect(0, 1);  // no room after span 0: span 1 slides, span 2 first to make it room
+  Moves slides;
+  ASSERT_TRUE(l.reserve(slides));
+  EXPECT_EQ(slides, (Moves{{4, 6, 1}, {2, 4, 1}}));
+  b.slide(slides);
+  b.slots[l.claim(0)] = 0;
+  b.check(l);
+}
+
+TEST(FloatingSpanLayout, laid_out_when_short) {
+  Block b;
+  auto l = filled(b, {2, 2, 2}, {0, 0, 3});
+  l.expect(1, 50);
+  Moves slides;
+  ASSERT_FALSE(l.reserve(slides));
+  b.slide(slides);
+  {
+    auto const moves = l.layout();  // capacity() after it
+    b.layout(moves, l.capacity());
+  }
+  EXPECT_EQ(l.tail_room(1), 50u);
+  for (std::size_t i = 0; i < 50; ++i) b.slots[l.claim(1)] = 1;
+  EXPECT_EQ(l.size(1), 52u);
+  b.check(l);
+}
+
+// random arrivals, takes, clears and layouts: every step's values where the layout says
+TEST(FloatingSpanLayout, random_steps) {
+  std::mt19937 rng{7};  // NOLINT(bugprone-random-generator-seed): a failing step reproduces
+  auto const pick = [&](std::size_t const n) {
+    return std::uniform_int_distribution<std::size_t>{0, n - 1}(rng);
+  };
+  Block b;
+  std::size_t constexpr spans = 24;
+  std::vector<std::uint32_t> gaps(spans);
+  for (auto& g : gaps) g = static_cast<std::uint32_t>(pick(3));
+  auto l = filled(b, std::vector<std::uint32_t>(spans, 2), gaps);
+  std::vector<std::size_t> pending(spans);  // reserved, not claimed yet: later reserves keep them
+  auto const claim = [&](std::size_t const k, std::size_t const n) {
+    if (pick(2))
+      for (std::size_t i = 0; i < n; ++i) b.slots[l.claim(k)] = static_cast<int>(k);
+    else {
+      auto const t = l.take(k, n);
+      for (std::size_t i = 0; i < t.head_n; ++i) b.slots[t.head_at + i] = static_cast<int>(k);
+      for (std::size_t i = 0; i < t.tail_n; ++i) b.slots[t.tail_at + i] = static_cast<int>(k);
+    }
+    pending[k] -= n;
+  };
+  std::size_t laid_out = 0, slid = 0, left = 0;
+  for (std::size_t step = 0; step < 4000; ++step) {
+    switch (pick(10)) {
+      case 0: {  // a span emptied, its reservations claimed first
+        auto const k = pick(spans);
+        claim(k, pending[k]);
+        for (std::size_t i = l.start(k); i < l.start(k) + l.size(k); ++i) b.slots[i] = -1;
+        l.clear(k);
+        break;
+      }
+      case 1: {  // laid out again, new gaps
+        for (auto& g : gaps) g = static_cast<std::uint32_t>(pick(4));
+        auto const moves = l.layout(gaps.data());
+        b.layout(moves, l.capacity());
+        break;
+      }
+      case 2: {  // reservations left from before claimed
+        auto const k = pick(spans);
+        claim(k, pending[k]);
+        break;
+      }
+      default: {  // arrivals in a few spans, some of them claimed now
+        std::vector<std::size_t> into(1 + pick(4));
+        for (auto& k : into) {
+          auto const n = 1 + pick(5);
+          l.expect(k = pick(spans), n);
+          pending[k] += n;
+        }
+        Moves slides;
+        bool const fits = l.reserve(slides);
+        b.slide(slides);
+        slid += slides.size();
+        if (!fits) {
+          auto const moves = l.layout(gaps.data());
+          b.layout(moves, l.capacity());
+          ++laid_out;
+        }
+        for (auto const k : into) {
+          auto const n = pick(pending[k] + 1);
+          left += pending[k] - n;
+          claim(k, n);
+        }
+      }
+    }
+    b.check(l);
+    if (::testing::Test::HasFailure()) FAIL() << "step " << step;
+  }
+  EXPECT_GT(laid_out, 0u);  // every path taken
+  EXPECT_GT(slid, 0u);
+  EXPECT_GT(left, 0u);
+}
+
+// another memory's allocator and steps, as a library with it (mkn::gpu) gives them: managed
+//  memory here, from a counting allocator, its steps the host's counted
+template <typename T>
+struct Counted : std::allocator<T> {
+  static inline std::size_t allocations = 0;
+  Counted() = default;
+  template <typename U>
+  Counted(Counted<U> const&) {}
+  template <typename U>
+  struct rebind {
+    using other = Counted<U>;
+  };
+  T* allocate(std::size_t const n) {
+    ++allocations;
+    return std::allocator<T>::allocate(n);
+  }
+};
+struct CountedOps : mkn::kul::FloatingSpanHostOps<> {
+  static inline std::size_t reserves = 0, layouts = 0;
+  template <typename Moves>
+  static bool reserve(mkn::kul::FloatingSpanState<>& state, Moves& slides) {
+    ++reserves;
+    return FloatingSpanHostOps::reserve(state, slides);
+  }
+  template <typename Moves>
+  static void layout(mkn::kul::FloatingSpanState<>& state, std::uint32_t const* gaps,
+                     Moves& moves) {
+    ++layouts;
+    FloatingSpanHostOps::layout(state, gaps, moves);
+  }
+};
+template <typename SIZE, mkn::kul::FloatingSpanSpec spec>
+  requires(spec.memory == mkn::kul::Memory::managed)
+struct mkn::kul::floating_span_of<SIZE, spec> {
+  template <typename T>
+  using allocator = Counted<T>;
+  using ops = CountedOps;
+};
+
+inline constexpr mkn::kul::FloatingSpanSpec managed{.memory = mkn::kul::Memory::managed};
+// a spec a library defines, and one none does (device here): no layout over it
+template <mkn::kul::FloatingSpanSpec spec>
+concept known = requires { typename mkn::kul::floating_span_of<std::uint32_t, spec>::ops; };
+static_assert(known<managed> && known<mkn::kul::FloatingSpanSpec{}>);
+static_assert(!known<mkn::kul::FloatingSpanSpec{.memory = mkn::kul::Memory::device}>);
+
+TEST(FloatingSpanLayout, spec_override) {
+  using L = mkn::kul::FloatingSpanLayout<std::uint32_t, managed>;
+  static_assert(std::is_same_v<L::Moves, std::vector<L::Move, Counted<L::Move>>>);
+  L l(3);
+  EXPECT_GT(Counted<std::uint32_t>::allocations, 0u);  // the per span arrays
+  l.expect(1, 4);
+  L::Moves slides;
+  EXPECT_FALSE(l.reserve(slides));
+  auto const moves = l.layout();        // a Counted vector of moves
+  EXPECT_EQ(CountedOps::reserves, 1u);  // the spec's steps
+  EXPECT_EQ(CountedOps::layouts, 1u);
+  EXPECT_TRUE(moves.empty());
+  EXPECT_EQ(l.capacity(), 4u);
+  EXPECT_EQ(l.claim(1), 0u);
+}
+
+// steps given: a reserve another's work does (a kernel of the owner's): nothing here
+struct ReservedElsewhere : mkn::kul::FloatingSpanHostOps<> {
+  template <typename Moves>
+  static bool reserve(mkn::kul::FloatingSpanState<>& /*state*/, Moves& /*slides*/) {
+    return true;
+  }
+};
+
+TEST(FloatingSpanLayout, ops_given) {
+  mkn::kul::FloatingSpanLayout<std::uint32_t, {}, ReservedElsewhere> l(2);
+  l.expect(0, 3);
+  decltype(l)::Moves slides;
+  EXPECT_TRUE(l.reserve(slides));  // nothing reserved: the host's would have said short
+  EXPECT_EQ(l.tail_room(0), 0u);
+  EXPECT_TRUE(l.layout().empty());  // the host's: no values to move
+  EXPECT_EQ(l.capacity(), 3u);
+  EXPECT_EQ(l.tail_room(0), 3u);
+}
+
+// steps queued on a stream (an instance's), what they return waited on: as an async device's
+struct Queued : mkn::kul::FloatingSpanHostOps<> {
+  using Host = mkn::kul::FloatingSpanHostOps<>;
+  struct Event {
+    std::vector<std::function<void()>>* stream;
+    void wait() const {
+      for (auto const& step : *stream) step();
+      stream->clear();
+    }
+  };
+  std::vector<std::function<void()>> stream;
+  int id = 0;
+
+  template <typename Moves>
+  Event reserve(mkn::kul::FloatingSpanState<>& state, Moves& slides) {
+    stream.emplace_back([=, &slides]() mutable { Host::reserve(state, slides); });
+    return {&stream};
+  }
+  template <typename Moves>
+  Event layout(mkn::kul::FloatingSpanState<>& state, std::uint32_t const* gaps, Moves& moves) {
+    stream.emplace_back([=, &moves]() mutable { Host::layout(state, gaps, moves); });
+    return {&stream};
+  }
+};
+
+TEST(FloatingSpanLayout, ops_queued) {
+  Queued ops;
+  ops.id = 3;
+  mkn::kul::FloatingSpanLayout<std::uint32_t, {}, Queued> l(2, std::move(ops));
+  EXPECT_EQ(l.ops().id, 3);  // the instance given, held
+  l.expect(1, 5);
+  decltype(l)::Moves moves;
+  Queued::Event const done = l.layout(moves);  // what the ops return: to wait on
+  EXPECT_EQ(l.capacity(), 0u);                 // queued, not run
+  EXPECT_EQ(l.tail_room(1), 0u);
+  done.wait();
+  EXPECT_EQ(l.capacity(), 5u);
+  EXPECT_EQ(l.tail_room(1), 5u);
+  EXPECT_TRUE(moves.empty());
+}
+
+// reservations not claimed before another reserve: still the span's, no slot given twice
+TEST(FloatingSpanLayout, reservations_stand) {
+  Layout l(2);
+  std::vector<std::uint32_t> const gaps{2, 0};
+  EXPECT_TRUE(l.layout(gaps.data()).empty());
+  Moves slides;
+  l.expect(0, 1);
+  ASSERT_TRUE(l.reserve(slides));
+  l.expect(1, 1);
+  ASSERT_TRUE(l.reserve(slides));
+  EXPECT_NE(l.claim(0), l.claim(1));
+  l.expect(0, 1);  // the block full: no room, kept for the layout, its tail room after
+  EXPECT_FALSE(l.reserve(slides));
+  std::ignore = l.layout();
+  EXPECT_EQ(l.tail_room(0) + l.head_room(0), 1u);
+}
+
+TEST(FloatingSpanLayout, past_size) {
+  EXPECT_EQ(mkn::kul::split_arrivals(3, 2147483646, 1), (std::array<std::size_t, 2>{3, 0}));
+  mkn::kul::FloatingSpanLayout<std::uint8_t> l(3);
+  l.expect(0, 200);
+  EXPECT_THROW(l.expect(0, 200), std::length_error);  // would wrap to 144
+  l.expect(1, 100);
+  l.expect(2, 1);
+  EXPECT_THROW(std::ignore = l.layout(), std::length_error);  // 301 slots: starts past 255
+  EXPECT_EQ(l.capacity(), 0u);                                // unchanged
+  EXPECT_EQ(l.start(2), 0u);
+}
