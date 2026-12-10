@@ -71,7 +71,7 @@ class Logger {
 
  protected:
   std::function<void(std::string const&)> e, o;
-  std::string const modeTxt(log::mode const& m) const {
+  std::string modeTxt(log::mode const& m) const {
     std::string s("NON");
     if (m == 1)
       s = "INF";
@@ -220,7 +220,7 @@ class DBgMessage : public Message {
 #endif
 
   template <class T>
-  DBgMessage& operator<<([[maybe_unused]] const T& s) {
+  DBgMessage& operator<<([[maybe_unused]] T const& s) {
     MKN_KUL_DEBUG_DO(ss << s;)
     return *this;
   }

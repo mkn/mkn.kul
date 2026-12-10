@@ -220,9 +220,9 @@ inline std::vector<std::string> commandStart(CompilerIdentityDAO const& id,
   return argv;
 }
 
-inline ProcessCapture GccCompiler::compileSource(CompileDAO& dao) const
+inline ProcessCapture GccCompiler::compileSource(CompileDAO_crt const dao) const
     KTHROW(mkn::kul::Exception) {
-  auto const env = dao.ctx.state().compileEnv;
+  auto const& env = dao.env;
   auto &compiler = dao.compiler, &in = dao.in, &out = dao.out;
   auto& args = dao.args;
   auto& dryRun = dao.dryRun;
@@ -283,8 +283,9 @@ inline ProcessCapture ClangCompiler::scanModules(std::string const& compiler, st
   return pc;
 }
 
-inline ProcessCapture GccCompiler::buildExecutable(LinkDAO& dao) const KTHROW(mkn::kul::Exception) {
-  auto const env = dao.ctx.state().compileEnv;
+inline ProcessCapture GccCompiler::buildExecutable(LinkDAO_crt const dao) const
+    KTHROW(mkn::kul::Exception) {
+  auto const& env = dao.env;
   auto &objects = dao.objects, &libs = dao.libs, &libPaths = dao.libPaths;
   auto& dryRun = dao.dryRun;
   auto &linker = dao.linker, &linkerEnd = dao.linkerEnd, &out = dao.out;
@@ -324,8 +325,9 @@ inline ProcessCapture GccCompiler::buildExecutable(LinkDAO& dao) const KTHROW(mk
   return pc;
 }
 
-inline ProcessCapture GccCompiler::buildLibrary(LinkDAO& dao) const KTHROW(mkn::kul::Exception) {
-  auto const env = dao.ctx.state().compileEnv;
+inline ProcessCapture GccCompiler::buildLibrary(LinkDAO_crt const dao) const
+    KTHROW(mkn::kul::Exception) {
+  auto const& env = dao.env;
   auto &objects = dao.objects, &libs = dao.libs, &libPaths = dao.libPaths;
   auto& dryRun = dao.dryRun;
   auto &linker = dao.linker, &linkerEnd = dao.linkerEnd;

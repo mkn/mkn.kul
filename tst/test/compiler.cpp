@@ -31,19 +31,6 @@ using mkn::kul::lang::cpp::Compilers;
 using mkn::kul::lang::cpp::GccCompiler;
 using mkn::kul::lang::cpp::NvccCompiler;
 
-struct StubCompilerState : mkn::kul::lang::CompilerState {
-  void add(mkn::kul::lang::AbstractCompilerInput const&) override {}
-};
-
-struct StubContext : mkn::kul::lang::Context {
-  mkn::kul::lang::ContextState s;
-  StubCompilerState cs;
-  mkn::kul::lang::ContextState state() const override { return s; }
-  mkn::kul::lang::CompilerState& compilerState() override { return cs; }
-  void per_compiler_command(CompileHook) override {}
-  std::string compileCommandFor(std::string const&) const override { return ""; }
-};
-
 CompilationInfo info(std::string const& prefix, std::string const& ext) {
   CompilationInfo i;
   i.lib_prefix = prefix;
@@ -59,13 +46,13 @@ GccCompiler const* gcc_like(std::string const& comp) {
 // dry run, returns the command that would be run
 std::string link(CompilationInfo const& ci, Mode const mode, std::vector<std::string> const& libs,
                  bool const lib, std::string const& linker = "clang++") {
-  StubContext ctx;
-  ctx.s.compileEnv.compilationInfo = ci;
+  mkn::kul::lang::CompileEnv env;
+  env.compilationInfo = ci;
   std::string const linkerEnd, out = "bin/test_link/out";
   std::vector<std::filesystem::path> stars;
   std::vector<std::string> objects, libPaths;
-  mkn::kul::lang::LinkDAO dao{ctx,     linker, linkerEnd, out,  stars,
-                              objects, libs,   libPaths,  mode, true};
+  mkn::kul::lang::LinkDAO_crt dao{env,     linker, linkerEnd, out,  stars,
+                                  objects, libs,   libPaths,  mode, true};
   auto const* cc = gcc_like(linker);
   EXPECT_TRUE(cc);
   auto const pc = lib ? cc->buildLibrary(dao) : cc->buildExecutable(dao);
@@ -279,13 +266,13 @@ TEST(CompilerTests, NvccLinkerOptions) {
 // a linker's output is captured, not written to the terminal: parallel links print it whole
 TEST(CompilerTests, LinkOutputIsCaptured) {
 #if !defined(_WIN32)
-  StubContext ctx;
-  ctx.s.compileEnv.compilationInfo = info("lib", ".so");
+  mkn::kul::lang::CompileEnv env;
+  env.compilationInfo = info("lib", ".so");
   std::string const linkerEnd = "--mkn-kul-unknown-option", out = "bin/test_link/captured";
   std::vector<std::filesystem::path> stars;
   std::vector<std::string> objects, libs, libPaths;
-  mkn::kul::lang::LinkDAO dao{ctx,     "g++", linkerEnd, out,        stars,
-                              objects, libs,  libPaths,  Mode::NONE, false};
+  mkn::kul::lang::LinkDAO_crt dao{env,     "g++", linkerEnd, out,        stars,
+                                  objects, libs,  libPaths,  Mode::NONE, false};
   auto const* cc = gcc_like("g++");
   ASSERT_TRUE(cc);
   auto const pc = cc->buildExecutable(dao);
@@ -319,13 +306,13 @@ TEST(CompilerTests, LinkObjectsOfDir) {
   c << "-c" << src.escm() << "-o" << mkn::kul::File("main.o", d).escm();
   c.start();
 
-  StubContext ctx;
-  ctx.s.compileEnv.compilationInfo = info("lib", ".so");
+  mkn::kul::lang::CompileEnv env;
+  env.compilationInfo = info("lib", ".so");
   std::string const linkerEnd, out = "bin/test_link/main_objs_exe";
   std::vector<std::filesystem::path> stars{d.path()};
   std::vector<std::string> objects, libs, libPaths;
-  mkn::kul::lang::LinkDAO dao{ctx,     "g++", linkerEnd, out,        stars,
-                              objects, libs,  libPaths,  Mode::NONE, false};
+  mkn::kul::lang::LinkDAO_crt dao{env,     "g++", linkerEnd, out,        stars,
+                                  objects, libs,  libPaths,  Mode::NONE, false};
   auto const* cc = gcc_like("g++");
   ASSERT_TRUE(cc);
   auto const pc = cc->buildExecutable(dao);

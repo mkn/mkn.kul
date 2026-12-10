@@ -3,7 +3,7 @@
 name: mkn.kul
 # the next release: master merged into latest (a merge commit) is tagged and published as this,
 #  the first change after a release bumps it
-version: 0.3.0
+version: 0.3.1
 property:
   # dependency versions, only here: latest (master and latest the same), pinned to release tags by
   #  release.yml; CI on master builds master's: -P "$MKN_VERSIONS" (.github/workflows)
@@ -32,9 +32,10 @@ profile:
   src: tst/test
   mode: none
 
-- name: test_bon
+- name: test_yaml
   parent: _test
-  main: tst/test_yaml/bon.cpp
+  main: tst/test.cpp
+  src: tst/test_yaml
   dep: parse.yaml#${parse.yaml.version}
 
 - name: bench

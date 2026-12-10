@@ -240,11 +240,11 @@ class GccCompiler : public CCompiler {
     return std::filesystem::is_directory(outDir(lib), ec) ? mkn::kul::fsys::mini(lib) : lib;
   }
 
-  ProcessCapture compileSource(CompileDAO& dao) const KTHROW(mkn::kul::Exception) override;
+  ProcessCapture compileSource(CompileDAO_crt const dao) const KTHROW(mkn::kul::Exception) override;
 
-  ProcessCapture buildExecutable(LinkDAO& dao) const KTHROW(mkn::kul::Exception) override;
+  ProcessCapture buildExecutable(LinkDAO_crt const dao) const KTHROW(mkn::kul::Exception) override;
 
-  ProcessCapture buildLibrary(LinkDAO& dao) const KTHROW(mkn::kul::Exception) override;
+  ProcessCapture buildLibrary(LinkDAO_crt const dao) const KTHROW(mkn::kul::Exception) override;
 
   void preCompileHeader(std::vector<std::string> const& incs, std::vector<std::string> const& args,
                         std::string const& in, std::string const& out, bool dryRun = false) const

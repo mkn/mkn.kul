@@ -32,6 +32,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define MKN_KUL_LANG_COMPILER_HPP
 
 #include "mkn/kul/cli.hpp"
+#include "mkn/kul/dao.hpp"
 #include "mkn/kul/except.hpp"
 #include "mkn/kul/lang/def.hpp"  // IWYU pragma: export
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -45,10 +46,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <optional>
 #include <string>
 #include <system_error>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 #include <exception>
-#include <utility>
 
 namespace mkn::kul::lang {
 
@@ -79,28 +80,55 @@ class ProcessCapture : public mkn::kul::ProcessCapture {
   std::string c, f;
 };
 
+// one compile: env is the context's compile environment, all a compiler reads of it
+template <dao::Spec S = dao::val>
 struct CompileDAO {
-  Context const& ctx;
-  std::string const& compiler;
-  std::string const& in;
-  std::string const& out;
-  std::vector<std::string> const& args;
-  Mode const& mode;
-  bool dryRun = false;
-};
+  template <dao::Spec O>
+  using with = CompileDAO<O>;
 
-struct LinkDAO {
-  Context const& ctx;
-  std::string const& linker;
-  std::string const& linkerEnd;
-  std::string const& out;
-  std::vector<std::filesystem::path> stars;
-  std::vector<std::string> const& objects;
-  std::vector<std::string> const& libs;
-  std::vector<std::string> const& libPaths;
-  Mode const& mode;
+  dao::of<S, CompileEnv> env = {};
+  dao::string<S> compiler = {}, in = {}, out = {};
+  dao::list<S, std::string> args = {};
+  Mode mode = Mode::NONE;
   bool dryRun = false;
+
+  static auto fields(auto& self);
+  template <dao::Spec O>
+    requires(O.mode != dao::Mode::ref)
+  operator CompileDAO<O>() const {
+    return dao::as<O>(*this);
+  }
+  template <dao::Spec O>
+  operator CompileDAO<O>() {
+    return dao::as<O>(*this);
+  }
 };
+using CompileDAO_crt = CompileDAO<dao::crt>;
+
+template <dao::Spec S = dao::val>
+struct LinkDAO {
+  template <dao::Spec O>
+  using with = LinkDAO<O>;
+
+  dao::of<S, CompileEnv> env = {};
+  dao::string<S> linker = {}, linkerEnd = {}, out = {};
+  dao::list<S, std::filesystem::path> stars = {};
+  dao::list<S, std::string> objects = {}, libs = {}, libPaths = {};
+  Mode mode = Mode::NONE;
+  bool dryRun = false;
+
+  static auto fields(auto& self);
+  template <dao::Spec O>
+    requires(O.mode != dao::Mode::ref)
+  operator LinkDAO<O>() const {
+    return dao::as<O>(*this);
+  }
+  template <dao::Spec O>
+  operator LinkDAO<O>() {
+    return dao::as<O>(*this);
+  }
+};
+using LinkDAO_crt = LinkDAO<dao::crt>;
 
 // A named part of a level's flags, e.g. {"lto", "-flto=auto"}, so a build can replace or drop it
 //  by name, or a module leave it out of its own command
@@ -165,14 +193,16 @@ class Compiler {
   virtual ~Compiler() {}
   virtual bool sourceIsBin() const = 0;
 
-  virtual ProcessCapture compileSource(CompileDAO& dao) const KTHROW(mkn::kul::Exception) = 0;
+  virtual ProcessCapture compileSource(CompileDAO_crt const dao) const
+      KTHROW(mkn::kul::Exception) = 0;
 
   // the arguments taking inc (a directory, or a file to include), each one argument as it is
   virtual std::vector<std::string> includeArgs(std::string const& inc) const = 0;
 
-  virtual ProcessCapture buildExecutable(LinkDAO& dao) const KTHROW(mkn::kul::Exception) = 0;
+  virtual ProcessCapture buildExecutable(LinkDAO_crt const dao) const
+      KTHROW(mkn::kul::Exception) = 0;
 
-  virtual ProcessCapture buildLibrary(LinkDAO& dao) const KTHROW(mkn::kul::Exception) = 0;
+  virtual ProcessCapture buildLibrary(LinkDAO_crt const dao) const KTHROW(mkn::kul::Exception) = 0;
 
   // a dependency file: the arguments making a compile write to file the files it read (none: a
   //  compiler without them), and those files read back from it, none if it cannot be read
@@ -250,5 +280,27 @@ class Compiler {
 };
 
 }  // namespace mkn::kul::lang
+
+template <mkn::kul::dao::Spec S>
+auto mkn::kul::lang::CompileDAO<S>::fields(auto& self) {
+  return std::tuple{dao::kv{"env", self.env},      dao::kv{"compiler", self.compiler},
+                    dao::kv{"in", self.in},        dao::kv{"out", self.out},
+                    dao::kv{"args", self.args},    dao::kv{"mode", self.mode},
+                    dao::kv{"dryRun", self.dryRun}};
+}
+
+template <mkn::kul::dao::Spec S>
+auto mkn::kul::lang::LinkDAO<S>::fields(auto& self) {
+  return std::tuple{dao::kv{"env", self.env},
+                    dao::kv{"linker", self.linker},
+                    dao::kv{"linkerEnd", self.linkerEnd},
+                    dao::kv{"out", self.out},
+                    dao::kv{"stars", self.stars},
+                    dao::kv{"objects", self.objects},
+                    dao::kv{"libs", self.libs},
+                    dao::kv{"libPaths", self.libPaths},
+                    dao::kv{"mode", self.mode},
+                    dao::kv{"dryRun", self.dryRun}};
+}
 
 #endif  // MKN_KUL_LANG_COMPILER_HPP
