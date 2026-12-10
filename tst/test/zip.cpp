@@ -54,8 +54,10 @@ struct Columns {
 using It = decltype(std::declval<Columns&>().begin());
 static_assert(std::random_access_iterator<It>);
 static_assert(std::permutable<It>);
-// a kernel's capture: copied by value, nothing to destroy
-static_assert(std::is_trivially_copy_constructible_v<It>);
+// as trivially copyable as a std::tuple of its columns (libstdc++ and libc++'s: kernels
+//  capture it, MSVC's copy is not trivial)
+static_assert(std::is_trivially_copy_constructible_v<It> ==
+              std::is_trivially_copy_constructible_v<std::tuple<int*, double*>>);
 static_assert(std::is_trivially_destructible_v<It>);
 }  // namespace
 

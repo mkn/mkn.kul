@@ -71,7 +71,11 @@ using CIt = decltype(std::declval<Columns const&>().begin());
 static_assert(std::random_access_iterator<It>);
 static_assert(std::permutable<It>);
 static_assert(std::is_same_v<std::iter_value_t<It>, P<>>);
-static_assert(std::is_trivially_copy_constructible_v<It>);
+// as trivially copyable as a std::tuple of its columns (libstdc++ and libc++'s: kernels
+//  capture it, MSVC's copy is not trivial)
+static_assert(std::is_trivially_copy_constructible_v<It> ==
+              std::is_trivially_copy_constructible_v<
+                  std::tuple<double*, std::array<int*, 2>, std::array<double*, 3>>>);
 static_assert(std::random_access_iterator<CIt>);
 static_assert(!std::indirectly_writable<CIt, P<>>);
 static_assert(!std::indirectly_swappable<CIt>);
