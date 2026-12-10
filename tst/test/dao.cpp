@@ -126,19 +126,26 @@ struct PlainMembers {  // members with no text in them: copied by resolve
   std::vector<bool> flags = {};
   std::variant<int, std::reference_wrapper<int>> value = 0;
   dao::typed<S, int> n = dao::initial<S>(1);
+  // an alternative settled, one copied (no default constructor)
+  std::variant<dao::typed<S, int>, std::reference_wrapper<int>> mixed = dao::initial<S>(0);
 
   static auto fields(auto& self) {
     return std::tuple{dao::kv{"flags", self.flags}, dao::kv{"value", self.value},
-                      dao::kv{"n", self.n}};
+                      dao::kv{"n", self.n}, dao::kv{"mixed", self.mixed}};
   }
 };
 }  // namespace
 
 TEST(Dao, resolveCopiesPlainMembers) {
   int i = 7;
-  PlainMembers<dao::written> written{{true, false}, std::ref(i), dao::text<int>{"${n}", "x"}};
-  auto const resolved = dao::resolve(written, [](std::string const&) { return std::string{"3"}; });
+  PlainMembers<dao::written> written{
+      {true, false}, std::ref(i), dao::text<int>{"${n}", "x"}, std::ref(i)};
+  auto const resolve = [](std::string const&) { return std::string{"3"}; };
+  auto const resolved = dao::resolve(written, resolve);
   EXPECT_EQ(resolved.flags, (std::vector<bool>{true, false}));
   EXPECT_EQ(std::get<1>(resolved.value).get(), 7);
   EXPECT_EQ(resolved.n, 3);
+  EXPECT_EQ(&std::get<1>(resolved.mixed).get(), &i);
+  written.mixed = dao::text<int>{"${n}", "x"};
+  EXPECT_EQ(std::get<0>(dao::resolve(written, resolve).mixed), 3);
 }

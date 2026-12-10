@@ -34,12 +34,12 @@ struct Zipper {
 
 ```cpp
 template <typename... Args>
-auto zip(Args&&... args);   // returns Zipper<Args...>
+auto zip_range(Args&&... args);   // returns Zipper<Args...>
 ```
 
 **Usage:**
 ```cpp
-for (auto [a, b, c] : mkn::kul::zip(vecA, vecB, vecC)) {
+for (auto [a, b, c] : mkn::kul::zip_range(vecA, vecB, vecC)) {
   // a, b, c are references to the current elements
 }
 ```
