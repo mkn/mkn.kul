@@ -31,52 +31,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef MKN_KUL_ZIP_HPP_
 #define MKN_KUL_ZIP_HPP_
 
-#include <tuple>
-#include <cstddef>
-#include <utility>
-
-namespace mkn::kul {
-
-template <typename Tuple, std::size_t... Is>
-constexpr auto _tuple_element_value_type_refs_(Tuple& tup, std::size_t index,
-                                               std::index_sequence<Is...> const&&) {
-  return std::forward_as_tuple(std::get<Is>(tup)[index]...);
-}
-template <typename Tuple>
-auto constexpr _tuple_element_value_type_refs(Tuple& tuple, std::size_t index) {
-  return _tuple_element_value_type_refs_(tuple, index,
-                                         std::make_index_sequence<std::tuple_size_v<Tuple>>{});
-}
-
-template <typename... Args>
-struct Zipit {
-  auto operator*() { return _tuple_element_value_type_refs(args, idx); }
-  bool operator==(Zipit const& that) const { return idx == that.idx; }
-  bool operator!=(Zipit const& that) const { return !(*(this) == that); }
-  auto& operator++() {
-    ++idx;
-    return *this;
-  }
-
-  std::size_t idx = 0;
-  std::tuple<Args...>& args;
-};
-
-template <typename... Args>
-struct Zipper {
-  using Iter = Zipit<Args...>;
-
-  auto begin() { return Iter{0, tup}; }
-  auto end() { return Iter{std::get<0>(tup).size(), tup}; }
-
-  std::tuple<Args...> tup;
-};
-
-template <typename... Args>
-auto zip(Args&&... args) {
-  return Zipper<Args...>{std::forward_as_tuple(args...)};
-}
-
-}  // namespace mkn::kul
+// zip_range(containers...), zip::Iterator over a Mapping, zip::TupleMapping (thrust's interface)
+#include "mkn/kul/zip/range.hpp"     // IWYU pragma: export
+#include "mkn/kul/zip/tuple.hpp"     // IWYU pragma: export
+#include "mkn/kul/zip/iterator.hpp"  // IWYU pragma: export
 
 #endif /* MKN_KUL_ZIP_HPP_ */
