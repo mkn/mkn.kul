@@ -250,7 +250,7 @@ class FloatingSpanLayout {
 
   // n more arrivals for span k (throws std::length_error past what SIZE holds)
   void expect(std::size_t const k, std::size_t const n) {
-    if (n > std::size_t{std::numeric_limits<SIZE>::max()} - arrivals_[k])
+    if (n > std::size_t{(std::numeric_limits<SIZE>::max)()} - arrivals_[k])
       throw std::length_error("FloatingSpanLayout::expect: arrivals past SIZE");
     arrivals_[k] += static_cast<SIZE>(n);
   }
@@ -316,7 +316,7 @@ bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& s
   // reservations not claimed yet stand: arrivals again, placed with the new ones
   for (std::size_t c = 0; c < spans; ++c) {
     std::size_t const a = std::size_t{arrivals[c]} + v.head[c] + v.tail[c];
-    if (a > std::size_t{std::numeric_limits<SIZE>::max()})
+    if (a > std::size_t{(std::numeric_limits<SIZE>::max)()})
       throw std::length_error("FloatingSpanLayout::reserve: arrivals past SIZE");
     arrivals[c] = static_cast<SIZE>(a);
   }
@@ -380,7 +380,7 @@ void FloatingSpanHostOps<SIZE>::layout(FloatingSpanState<SIZE>& state, SIZE cons
   std::size_t end = 0;
   for (std::size_t k = 0; k < v.spans; ++k) {
     end += v.sizes[k] + room(k) + (gaps ? std::size_t{gaps[k]} : 0);
-    if (end > std::size_t{std::numeric_limits<SIZE>::max()})
+    if (end > std::size_t{(std::numeric_limits<SIZE>::max)()})
       throw std::length_error("FloatingSpanLayout::layout: the block past SIZE");
   }
   moves.reserve(moves.size() + v.spans);
