@@ -9,6 +9,10 @@ TEST(SharedLibrary, MissingFileThrowsSysException) {
   EXPECT_THROW(mkn::kul::sys::SharedLibrary{"does_not_exist.so"}, mkn::kul::sys::Exception);
 }
 
+TEST(SharedLibrary, EmptyPathThrowsSysException) {
+  EXPECT_THROW(mkn::kul::sys::SharedLibrary{std::filesystem::path{}}, mkn::kul::sys::Exception);
+}
+
 TEST(SharedLibrary, InvalidLibraryThrowsSysException) {
   mkn::kul::File const f{"not_a_library_kul_sys_test.so"};
   mkn::kul::io::Writer(f.full()) << "not an ELF/PE file";

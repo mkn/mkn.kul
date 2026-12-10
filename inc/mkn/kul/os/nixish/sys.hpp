@@ -65,6 +65,8 @@ class SharedLibrary {
   // a bare file name not in the working directory (libnccl.so.2): found as dlopen finds it
   //  (LD_LIBRARY_PATH, the loader's cache)
   SharedLibrary(std::filesystem::path const& p) KTHROW(Exception) : _p(p) {
+    // dlopen("") opens the program itself: no library loaded
+    if (_p.empty()) KEXCEPT(Exception, "Library path is empty");
     std::error_code ec;
     bool const file = std::filesystem::is_regular_file(_p, ec);
     if (!file and _p.has_parent_path())

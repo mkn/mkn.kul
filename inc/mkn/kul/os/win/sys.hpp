@@ -65,6 +65,7 @@ class SharedLibrary {
  public:
   // a bare file name not in the working directory: found as LoadLibrary finds it
   SharedLibrary(std::filesystem::path const& p) KTHROW(Exception) : _p(p) {
+    if (_p.empty()) KEXCEPT(Exception, "Library path is empty");
     std::error_code ec;
     bool const file = std::filesystem::is_regular_file(_p, ec);
     if (!file and _p.has_parent_path())
