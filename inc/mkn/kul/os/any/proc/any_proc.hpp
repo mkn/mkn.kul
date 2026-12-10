@@ -240,8 +240,8 @@ class ProcessCapture {
 
   virtual ~ProcessCapture() {}
 
-  std::string const outs() const { return so.str(); }
-  std::string const errs() const { return se.str(); }
+  std::string outs() const { return so.str(); }
+  std::string errs() const { return se.str(); }
 
   void setProcess(AProcess& p) {
     p.setOut(std::bind(&ProcessCapture::out, std::ref(*this), std::placeholders::_1));

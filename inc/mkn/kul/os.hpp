@@ -277,12 +277,10 @@ class Dir : public fsys::Item {
   inline bool mk() const;
   inline bool root() const;
 
-  std::string const join(std::string const& s) const {
+  std::string join(std::string const& s) const {
     return _p.size() == 0 ? s : root() ? path() + s : JOIN(path(), s);
   }
-  std::string const name() const {
-    return root() ? path() : path().substr(path().rfind(SEP()) + 1);
-  }
+  std::string name() const { return root() ? path() : path().substr(path().rfind(SEP()) + 1); }
   std::string const& path() const { return _p; }
 
   std::string esc() const { return ESC(path()); }
@@ -313,7 +311,7 @@ class Dir : public fsys::Item {
 #ifdef _WIN32
   static std::string SEP() { return std::string("\\"); }
 #else
-  static std::string const SEP() { return std::string("/"); }
+  static std::string SEP() { return std::string("/"); }
 #endif
   friend class File;
 

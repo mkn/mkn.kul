@@ -87,7 +87,7 @@ class Exception : public std::runtime_error {
   char const* file() const { return _f; }
   uint16_t const& line() const { return _l; }
   std::exception_ptr const& cause() const { return _ep; }
-  std::string const stack() const {
+  std::string stack() const {
     std::stringstream ss;
     if (_ep) {
       try {

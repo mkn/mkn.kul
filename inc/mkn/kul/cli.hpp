@@ -49,7 +49,7 @@ namespace mkn {
 namespace kul {
 namespace cli {
 
-inline std::string const receive(std::string const& t = "") {
+inline std::string receive(std::string const& t = "") {
   if (!t.empty()) std::cout << t << std::endl;
   std::string s;
   std::getline(std::cin, s);

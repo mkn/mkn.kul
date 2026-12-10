@@ -46,7 +46,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/os/win/env.hpp"  // IWYU pragma: export
 #else
 #include "mkn/kul/os/nixish/env.hpp"  // IWYU pragma: export
-#endif /*MKN_KUL_IS_WIN*/
+#endif                                /*MKN_KUL_IS_WIN*/
 
 namespace mkn {
 namespace kul {
@@ -92,7 +92,7 @@ class Var {
   char const* name() const { return n.c_str(); }
   char const* value() const { return v.c_str(); }
   Mode mode() const { return m; }
-  std::string const toString() const {
+  std::string toString() const {
     std::string var(value());
     mkn::kul::String::REPLACE_ALL(var, EOL(), "");
     mkn::kul::String::TRIM(var);
