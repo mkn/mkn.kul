@@ -300,40 +300,46 @@ constexpr std::size_t floating_upper(FloatingSpanView<SIZE> const& v, std::size_
   return v.capacity;
 }
 
-// the next span after c holding slots slid up one into the free slot after it, making that free
-//  first by sliding the span after it (and so on, depth spans): a free slot after c. A span's
-//  values move (its first to after its last: a slide appended), its reservations with it
+// the next span after c holding slots slid up one into the free slot after it, the span after
+//  it slid first to make that free (and so on, max_slides spans): a free slot after c. A span's
+//  values move (its first to after its last: a slide appended, the furthest span's first), its
+//  reservations with it
 template <typename SIZE, typename Moves>
-bool floating_slide_next(FloatingSpanView<SIZE> const& v, std::size_t const c, Moves& slides,
-                         std::size_t const depth) {
-  for (std::size_t k = c + 1; k < v.spans; ++k)
-    if (floating_held(v, k)) {
-      if (floating_upper(v, k) == floating_to(v, k) &&
-          (depth == 1 || !floating_slide_next(v, k, slides, depth - 1)))
-        return false;
-      auto& start = v.starts[k];
-      if (auto const n = v.sizes[k]) slides.push_back({start, static_cast<SIZE>(start + n), 1});
+bool floating_slide_next(FloatingSpanView<SIZE> const& v, std::size_t const c, Moves& slides) {
+  std::array<std::size_t, FloatingSpanHostOps<SIZE>::max_slides> chain;
+  std::size_t n = 0;
+  for (std::size_t k = c + 1; k < v.spans && n < chain.size(); ++k) {
+    if (!floating_held(v, k)) continue;
+    chain[n++] = k;
+    if (floating_upper(v, k) == floating_to(v, k)) continue;  // no room: the next slides first
+    while (n-- > 0) {
+      auto& start = v.starts[chain[n]];
+      if (auto const size = v.sizes[chain[n]])
+        slides.push_back({start, static_cast<SIZE>(start + size), 1});
       ++start;
-      return true;
     }
+    return true;
+  }
   return false;
 }
 // the previous span before c holding slots slid down one the same way (its last value to before
 //  its first): a free slot before c
 template <typename SIZE, typename Moves>
-bool floating_slide_prev(FloatingSpanView<SIZE> const& v, std::size_t const c, Moves& slides,
-                         std::size_t const depth) {
-  for (std::size_t k = c; k-- > 0;)
-    if (floating_held(v, k)) {
-      if (floating_lower(v, k) == floating_from(v, k) &&
-          (depth == 1 || !floating_slide_prev(v, k, slides, depth - 1)))
-        return false;
-      auto& start = v.starts[k];
-      if (auto const n = v.sizes[k])
-        slides.push_back({static_cast<SIZE>(start + n - 1), static_cast<SIZE>(start - 1), 1});
+bool floating_slide_prev(FloatingSpanView<SIZE> const& v, std::size_t const c, Moves& slides) {
+  std::array<std::size_t, FloatingSpanHostOps<SIZE>::max_slides> chain;
+  std::size_t n = 0;
+  for (std::size_t k = c; k-- > 0 && n < chain.size();) {
+    if (!floating_held(v, k)) continue;
+    chain[n++] = k;
+    if (floating_lower(v, k) == floating_from(v, k)) continue;
+    while (n-- > 0) {
+      auto& start = v.starts[chain[n]];
+      if (auto const size = v.sizes[chain[n]])
+        slides.push_back({static_cast<SIZE>(start + size - 1), static_cast<SIZE>(start - 1), 1});
       --start;
-      return true;
     }
+    return true;
+  }
   return false;
 }
 }  // namespace detail
@@ -500,17 +506,20 @@ class FloatingSpanLayout {
   //  the middle of the room it is in. Packed: with no room, the span after it slid along, else
   //  the one before (cascading as reserve's: moves appended to slides, carried out first; each
   //  move's from is free after). In regions: within its region, nothing slid. Reservations stand
-  //  (a span's move with it). The slot, or none: no room
+  //  (a span's move with it). The slot, or none: no room. On the host, over local memory (nothing
+  //  faulted over: a layout in other memory places values by reserve and claims, in kernels)
   template <typename Moves>
-  std::optional<std::size_t> insert(std::size_t const k, Moves& slides) {
+  std::optional<std::size_t> insert(std::size_t const k, Moves& slides)
+    requires(static_cast<bool>(Memory::local))
+  {
     auto const v = view();
     auto [lower, upper] = room_(k);
     bool const packed = placement_ == Placement::packed;
     auto const slide = [&](std::size_t& head, std::size_t& tail) {
       if (!packed) return;
-      if (detail::floating_slide_next(v, k, slides, FloatingSpanHostOps<SIZE>::max_slides))
+      if (detail::floating_slide_next(v, k, slides))
         ++tail;
-      else if (detail::floating_slide_prev(v, k, slides, FloatingSpanHostOps<SIZE>::max_slides))
+      else if (detail::floating_slide_prev(v, k, slides))
         ++head;
     };
     if (!detail::floating_held(v, k)) {
@@ -536,8 +545,10 @@ class FloatingSpanLayout {
   // value i of span k (start(k) <= i < start(k) + size(k)) out of it: its last value moved into
   //  slot i when its room after is no more than before (the span shrinks at its end), else its
   //  first (it shrinks at its start); reservations stand. The move (count 0: i was the one
-  //  moved, nothing to move), its from no longer the span's value
-  Move remove(std::size_t const k, std::size_t const i) {
+  //  moved, nothing to move), its from no longer the span's value. On the host, as insert
+  Move remove(std::size_t const k, std::size_t const i)
+    requires(static_cast<bool>(Memory::local))
+  {
     auto const v = view();
     auto const [lower, upper] = room_(k);
     std::size_t const head = detail::floating_from(v, k) - lower;
@@ -631,7 +642,7 @@ bool FloatingSpanHostOps<SIZE>::reserve_packed_(FloatingSpanState<SIZE>& state, 
     if (n > 0) {
       std::size_t const head = starts[c] - pos;
       std::size_t tail = next_start(c) - (std::size_t{starts[c]} + n);
-      while (a > head + tail && detail::floating_slide_next(v, c, slides, max_slides)) ++tail;
+      while (a > head + tail && detail::floating_slide_next(v, c, slides)) ++tail;
       if (a > head + tail) return short_of_room();
       auto const [h, t] = split_arrivals(a, head, tail);
       v.head[c] = static_cast<SIZE>(h);
@@ -639,7 +650,7 @@ bool FloatingSpanHostOps<SIZE>::reserve_packed_(FloatingSpanState<SIZE>& state, 
       pos = std::size_t{starts[c]} + n + t;
     } else {
       std::size_t room = next_start(c) - pos;
-      while (a > room && detail::floating_slide_next(v, c, slides, max_slides)) ++room;
+      while (a > room && detail::floating_slide_next(v, c, slides)) ++room;
       if (a > room) return short_of_room();
       // its old place if it still fits there, else the room's start: not the room's middle, as
       //  a run of empty spans would halve the room at each one

@@ -312,6 +312,14 @@ static_assert(std::is_base_of_v<mkn::kul::FloatingSpanHostOps<>,
                                 mkn::kul::floating_span_ops<std::uint32_t, CountedMemory>>);
 static_assert(!std::is_base_of_v<mkn::kul::FloatingSpanHostOps<>,
                                  mkn::kul::floating_span_ops<std::uint32_t, Inaccessible>>);
+// one value in or out on the host: local memory only (none faulted over)
+template <typename L>
+concept inserts = requires(L l, typename L::Moves slides) {
+  l.insert(0, slides);
+  l.remove(0, 0);
+};
+static_assert(inserts<Layout>);
+static_assert(!inserts<mkn::kul::FloatingSpanLayout<std::uint32_t, CountedMemory>>);
 
 TEST(FloatingSpanLayout, memory_type) {
   using L = mkn::kul::FloatingSpanLayout<std::uint32_t, CountedMemory>;
