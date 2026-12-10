@@ -189,6 +189,7 @@ template <typename Nodes>
 auto mkn::kul::yaml::chain(Nodes nodes, std::string const start, std::string const name_key,
                            std::function<std::string(YAML::Node const&)> const link)
     -> Generator<YAML::Node> {
+  if (start.empty()) co_return;  // nothing followed: the source not read
   std::vector<YAML::Node> buffer;
   for (auto const& n : nodes) buffer.push_back(n);
   for (auto const& n : chain(std::move(buffer), start, name_key, link)) co_yield n;

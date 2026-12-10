@@ -430,7 +430,11 @@ class FloatingSpanLayout {
     auto s = state();
     return ops_.layout(s, gaps, moves);
   }
-  Moves layout(SIZE const* const gaps = nullptr) {
+  // ops returning the moves at once only: a queued step would fill this local after it is gone
+  Moves layout(SIZE const* const gaps = nullptr)
+    requires std::is_void_v<decltype(std::declval<Ops&>().layout(std::declval<State&>(), gaps,
+                                                                 std::declval<Moves&>()))>
+  {
     Moves moves;
     layout(moves, gaps);
     return moves;

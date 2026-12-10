@@ -291,6 +291,7 @@ TEST(FloatingSpanLayout, memory_type) {
 }
 
 TEST(FloatingSpanLayout, memory_steps_given) {
+  CountedOps::reserves = CountedOps::layouts = 0;  // static: --gtest_repeat
   mkn::kul::FloatingSpanLayout<std::uint32_t, Inaccessible, CountedOps> l(3);
   l.expect(1, 4);
   decltype(l)::Moves slides;
