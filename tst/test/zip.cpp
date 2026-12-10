@@ -5,6 +5,7 @@
 #include "mkn/kul/zip.hpp"
 
 #include <array>
+#include <memory>
 #include <tuple>
 #include <vector>
 #include <numeric>
@@ -137,4 +138,18 @@ TEST(ZipIterator, const_and_mutable) {
   static_assert(!std::is_swappable_v<decltype(cb[0])>);
   static_assert(!std::indirectly_swappable<CIt>);
   EXPECT_EQ(std::find_if(cb, ce, [](auto const& e) { return get<0>(e) == 7; }) - cb, 4);
+}
+
+TEST(ZipIterator, move_only) {
+  std::array<std::unique_ptr<int>, 3> ptrs{std::make_unique<int>(2), std::make_unique<int>(0),
+                                           std::make_unique<int>(1)};
+  std::array<int, 3> keys{2, 0, 1};
+  auto const b = mkn::kul::zip::make_zip_iterator(ptrs.data(), keys.data());
+  b[0] = std::tuple<std::unique_ptr<int>, int>{std::make_unique<int>(5), 5};  // moved in
+  EXPECT_EQ(*ptrs[0], 5);
+  std::ranges::swap(b[0], b[2]);  // swapped
+  EXPECT_EQ(*ptrs[2], 5);
+  EXPECT_EQ(keys[2], 5);
+  EXPECT_EQ(*ptrs[0], 1);
+  EXPECT_EQ(keys[0], 1);
 }

@@ -243,7 +243,27 @@ void settle(A const& from, B& to, auto const& resolve);  // field by field, the 
 
 template <mkn::kul::dao::Spec O>
 auto mkn::kul::dao::as(Moded auto& dao) {
-  using With = typename std::remove_cvref_t<decltype(dao)>::template with<O>;
+  using Dao_t = std::remove_cvref_t<decltype(dao)>;
+  using With = typename Dao_t::template with<O>;
+  if constexpr (O.mode == Mode::ref or O.mode == Mode::crt) {
+    using From = decltype(Dao_t::fields(dao));
+    using To = decltype(With::fields(std::declval<With&>()));
+    // a reference member bound to the source's own value, not one converted (a column's array)
+    static_assert(
+        []<std::size_t... I>(std::index_sequence<I...>) {
+          return ([]<typename F, typename T>(F*, T*) {
+            return Small<std::remove_cv_t<T>> or
+                   std::is_convertible_v<std::remove_cv_t<F>*, std::remove_cv_t<T>*>;
+          }(static_cast<
+                      std::remove_reference_t<decltype(std::get<I>(std::declval<From&>()).value)>*>(
+                      nullptr),
+                  static_cast<
+                      std::remove_reference_t<decltype(std::get<I>(std::declval<To&>()).value)>*>(
+                      nullptr)) &&
+                  ...);
+        }(std::make_index_sequence<std::tuple_size_v<std::remove_cvref_t<From>>>{}),
+        "dao::as: a reference to a temporary (a column's array): as<val> copies");
+  }
   return std::apply([](auto&&... f) { return With{f.value...}; },
                     std::remove_cvref_t<decltype(dao)>::fields(dao));
 }
@@ -366,9 +386,17 @@ void mkn::kul::dao::detail::settle(std::pair<std::string, A> const& from,
 template <typename... As, typename... Bs>
 void mkn::kul::dao::detail::settle(std::variant<As...> const& from, std::variant<Bs...>& to,
                                    auto const& resolve) {
+  // an alternative of the same plain type each side copied: it need not be default constructible
+  auto const alt = [&]<std::size_t I>() {
+    using A = std::variant_alternative_t<I, std::variant<As...>>;
+    using B = std::variant_alternative_t<I, std::variant<Bs...>>;
+    if constexpr (std::is_same_v<A, B> and not composite<A>)
+      to.template emplace<I>(std::get<I>(from));
+    else
+      settle(std::get<I>(from), to.template emplace<I>(), resolve);
+  };
   [&]<std::size_t... I>(std::index_sequence<I...>) {
-    ((from.index() == I ? settle(std::get<I>(from), to.template emplace<I>(), resolve) : void()),
-     ...);
+    ((from.index() == I ? alt.template operator()<I>() : void()), ...);
   }(std::index_sequence_for<As...>{});
 }
 

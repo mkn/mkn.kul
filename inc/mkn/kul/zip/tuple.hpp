@@ -63,6 +63,8 @@ struct Ref {
   // its elements written by assignments: none to a const element
   static constexpr bool writable =
       (std::is_assignable_v<Ts, std::remove_cvref_t<Ts> const&> && ...);
+  // moved into, swapped: move only elements too (unique_ptr)
+  static constexpr bool movable = (std::is_assignable_v<Ts, std::remove_cvref_t<Ts>&&> && ...);
 
   MKN_KUL_FN_SIG_ALL constexpr Ref(Ts... ts) : refs{ts...} {}
   Ref(Ref const&) = default;
@@ -77,7 +79,7 @@ struct Ref {
     return *this;
   }
   MKN_KUL_FN_SIG_ALL constexpr Ref const& operator=(value_type&& v) const
-    requires writable
+    requires movable
   {
     for_N_fold<sizeof...(Ts)>([&](auto... ics) {
       ((std::get<decltype(ics)::value>(refs) = std::move(std::get<decltype(ics)::value>(v))), ...);
@@ -107,7 +109,7 @@ struct Ref {
 
   MKN_KUL_FN_SIG_ALL friend constexpr void swap(Ref const& a, Ref const& b) noexcept(
       (std::is_nothrow_swappable_v<Ts> && ...))
-    requires writable
+    requires movable
   {
     for_N_fold<sizeof...(Ts)>([&](auto... ics) {
       (std::ranges::swap(std::get<decltype(ics)::value>(a.refs),
