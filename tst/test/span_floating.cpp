@@ -6,7 +6,10 @@
 #include <memory>
 #include <functional>
 #include <random>
+#include <tuple>
+#include <array>
 #include <vector>
+#include <stdexcept>
 #include <utility>
 #include <cstddef>
 #include <cstdint>
@@ -141,11 +144,23 @@ TEST(FloatingSpanLayout, random_steps) {
   std::vector<std::uint32_t> gaps(spans);
   for (auto& g : gaps) g = static_cast<std::uint32_t>(pick(3));
   auto l = filled(b, std::vector<std::uint32_t>(spans, 2), gaps);
-  std::size_t laid_out = 0, slid = 0;
-  for (std::size_t step = 0; step < 2000; ++step) {
+  std::vector<std::size_t> pending(spans);  // reserved, not claimed yet: later reserves keep them
+  auto const claim = [&](std::size_t const k, std::size_t const n) {
+    if (pick(2))
+      for (std::size_t i = 0; i < n; ++i) b.slots[l.claim(k)] = static_cast<int>(k);
+    else {
+      auto const t = l.take(k, n);
+      for (std::size_t i = 0; i < t.head_n; ++i) b.slots[t.head_at + i] = static_cast<int>(k);
+      for (std::size_t i = 0; i < t.tail_n; ++i) b.slots[t.tail_at + i] = static_cast<int>(k);
+    }
+    pending[k] -= n;
+  };
+  std::size_t laid_out = 0, slid = 0, left = 0;
+  for (std::size_t step = 0; step < 4000; ++step) {
     switch (pick(10)) {
-      case 0: {  // a span emptied
+      case 0: {  // a span emptied, its reservations claimed first
         auto const k = pick(spans);
+        claim(k, pending[k]);
         for (std::size_t i = l.start(k); i < l.start(k) + l.size(k); ++i) b.slots[i] = -1;
         l.clear(k);
         break;
@@ -156,36 +171,40 @@ TEST(FloatingSpanLayout, random_steps) {
         b.layout(moves, l.capacity());
         break;
       }
-      default: {  // arrivals in a few spans, claimed one by one or taken together
-        std::vector<std::size_t> into(1 + pick(4)), n(into.size());
-        for (std::size_t j = 0; j < into.size(); ++j)
-          l.expect(into[j] = pick(spans), n[j] = 1 + pick(5));
+      case 2: {  // reservations left from before claimed
+        auto const k = pick(spans);
+        claim(k, pending[k]);
+        break;
+      }
+      default: {  // arrivals in a few spans, some of them claimed now
+        std::vector<std::size_t> into(1 + pick(4));
+        for (auto& k : into) {
+          auto const n = 1 + pick(5);
+          l.expect(k = pick(spans), n);
+          pending[k] += n;
+        }
         Moves slides;
-        if (!l.reserve(slides)) {
-          b.slide(slides);
+        bool const fits = l.reserve(slides);
+        b.slide(slides);
+        slid += slides.size();
+        if (!fits) {
           auto const moves = l.layout(gaps.data());
           b.layout(moves, l.capacity());
           ++laid_out;
-        } else
-          b.slide(slides);
-        slid += slides.size();
-        for (std::size_t j = 0; j < into.size(); ++j) {
-          auto const k = into[j];
-          if (pick(2))
-            for (std::size_t i = 0; i < n[j]; ++i) b.slots[l.claim(k)] = static_cast<int>(k);
-          else {
-            auto const t = l.take(k, n[j]);
-            for (std::size_t i = 0; i < t.head_n; ++i) b.slots[t.head_at + i] = static_cast<int>(k);
-            for (std::size_t i = 0; i < t.tail_n; ++i) b.slots[t.tail_at + i] = static_cast<int>(k);
-          }
+        }
+        for (auto const k : into) {
+          auto const n = pick(pending[k] + 1);
+          left += pending[k] - n;
+          claim(k, n);
         }
       }
     }
     b.check(l);
     if (::testing::Test::HasFailure()) FAIL() << "step " << step;
   }
-  EXPECT_GT(laid_out, 0u);  // both paths taken
+  EXPECT_GT(laid_out, 0u);  // every path taken
   EXPECT_GT(slid, 0u);
+  EXPECT_GT(left, 0u);
 }
 
 // another memory's allocator and steps, as a library with it (mkn::gpu) gives them: managed
@@ -308,4 +327,33 @@ TEST(FloatingSpanLayout, ops_queued) {
   EXPECT_EQ(l.capacity(), 5u);
   EXPECT_EQ(l.tail_room(1), 5u);
   EXPECT_TRUE(moves.empty());
+}
+
+// reservations not claimed before another reserve: still the span's, no slot given twice
+TEST(FloatingSpanLayout, reservations_stand) {
+  Layout l(2);
+  std::vector<std::uint32_t> const gaps{2, 0};
+  EXPECT_TRUE(l.layout(gaps.data()).empty());
+  Moves slides;
+  l.expect(0, 1);
+  ASSERT_TRUE(l.reserve(slides));
+  l.expect(1, 1);
+  ASSERT_TRUE(l.reserve(slides));
+  EXPECT_NE(l.claim(0), l.claim(1));
+  l.expect(0, 1);  // the block full: no room, kept for the layout, its tail room after
+  EXPECT_FALSE(l.reserve(slides));
+  std::ignore = l.layout();
+  EXPECT_EQ(l.tail_room(0) + l.head_room(0), 1u);
+}
+
+TEST(FloatingSpanLayout, past_size) {
+  EXPECT_EQ(mkn::kul::split_arrivals(3, 2147483646, 1), (std::array<std::size_t, 2>{3, 0}));
+  mkn::kul::FloatingSpanLayout<std::uint8_t> l(3);
+  l.expect(0, 200);
+  EXPECT_THROW(l.expect(0, 200), std::length_error);  // would wrap to 144
+  l.expect(1, 100);
+  l.expect(2, 1);
+  EXPECT_THROW(std::ignore = l.layout(), std::length_error);  // 301 slots: starts past 255
+  EXPECT_EQ(l.capacity(), 0u);                                // unchanged
+  EXPECT_EQ(l.start(2), 0u);
 }

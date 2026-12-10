@@ -49,6 +49,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <array>
 #include <vector>
+#include <stdexcept>
+#include <limits>
 #include <utility>
 #include <cstddef>
 #include <cstdint>
@@ -61,10 +63,10 @@ namespace mkn::kul {
 MKN_KUL_FN_SIG_ALL_RET constexpr std::array<std::size_t, 2> split_arrivals(std::size_t const a,
                                                                            std::size_t const head,
                                                                            std::size_t const tail) {
-  long const even =
-      (static_cast<long>(a) + static_cast<long>(head) - static_cast<long>(tail) + 1) / 2;
-  long const most = static_cast<long>(a < head ? a : head);
-  std::size_t h = static_cast<std::size_t>(even < 0 ? 0 : (even > most ? most : even));
+  // the head's share for an even split: ceil((a + head - tail) / 2), none when that is not positive
+  std::size_t const even = a + head > tail ? (a + head - tail + 1) / 2 : 0;
+  std::size_t const most = a < head ? a : head;
+  std::size_t h = even > most ? most : even;
   std::size_t t = a - h;
   if (t > tail) {
     t = tail;
@@ -246,21 +248,28 @@ class FloatingSpanLayout {
   }
   [[nodiscard]] State state() { return {view(), arrivals_.data(), &capacity_}; }
 
-  void expect(std::size_t const k, std::size_t const n) { arrivals_[k] += static_cast<SIZE>(n); }
+  // n more arrivals for span k (throws std::length_error past what SIZE holds)
+  void expect(std::size_t const k, std::size_t const n) {
+    if (n > std::size_t{std::numeric_limits<SIZE>::max()} - arrivals_[k])
+      throw std::length_error("FloatingSpanLayout::expect: arrivals past SIZE");
+    arrivals_[k] += static_cast<SIZE>(n);
+  }
 
   // room for the expected arrivals, each span's split between its head and tail room (the
   //  larger side first), an empty span placed in the room it has (its old place if it still
   //  fits). A span short of room has the spans after it slid along a slot at a time (cascading
   //  through max_slides of them): those moves appended to slides, in the order they are carried
-  //  out. False: some span is short, the arrivals kept for layout() (the slides made stand: carry
-  //  them out first). What the ops' reserve returns: the host's a bool
+  //  out. Reservations not claimed yet stand (placed again with the new). False: some span is
+  //  short, the arrivals kept for layout() (the slides made stand: carry them out first). What
+  //  the ops' reserve returns: the host's a bool
   decltype(auto) reserve(Moves& slides) {
     auto s = state();
     return ops_.reserve(s, slides);
   }
 
   // the spans laid out in a new block (capacity() its size after): each after the last, gaps[k]
-  //  free slots after it (nullptr: none) plus its expected arrivals, those its tail room. Returns
+  //  free slots after it (nullptr: none) plus its expected arrivals and unclaimed reservations,
+  //  those its tail room (throws std::length_error, unchanged, if the block passes SIZE). Returns
   //  the moves of the non empty spans from the old block into the new one: appended to moves
   //  (the caller's, what ops queuing the step fill when it runs), else returned
   decltype(auto) layout(Moves& moves, SIZE const* const gaps = nullptr) {
@@ -304,6 +313,13 @@ bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& s
   auto* const starts = v.starts;
   auto* const sizes = v.sizes;
   auto* const arrivals = state.arrivals;
+  // reservations not claimed yet stand: arrivals again, placed with the new ones
+  for (std::size_t c = 0; c < spans; ++c) {
+    std::size_t const a = std::size_t{arrivals[c]} + v.head[c] + v.tail[c];
+    if (a > std::size_t{std::numeric_limits<SIZE>::max()})
+      throw std::length_error("FloatingSpanLayout::reserve: arrivals past SIZE");
+    arrivals[c] = static_cast<SIZE>(a);
+  }
   zero(v.head, spans);
   zero(v.tail, spans);
   auto const short_of_room = [&]() {
@@ -311,13 +327,21 @@ bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& s
     zero(v.tail, spans);
     return false;
   };
+  // the first non empty span after c (spans: none), kept as c advances: sizes do not change here,
+  //  only starts (slides), read when needed
+  std::size_t next = 0;
+  auto const next_start = [&](std::size_t const c) -> std::size_t {
+    if (next <= c)
+      for (next = c + 1; next < spans && sizes[next] == 0;) ++next;
+    return next < spans ? std::size_t{starts[next]} : v.capacity;
+  };
   std::size_t pos = 0;  // the end of what the spans before have taken
   for (std::size_t c = 0; c < spans; ++c) {
     std::size_t const a = arrivals[c], n = sizes[c];
     if (n == 0 && a == 0) continue;
     if (n > 0) {
       std::size_t const head = starts[c] - pos;
-      std::size_t tail = v.next_start(c) - (std::size_t{starts[c]} + n);
+      std::size_t tail = next_start(c) - (std::size_t{starts[c]} + n);
       while (a > head + tail && slide_next_(v, c, slides, max_slides)) ++tail;
       if (a > head + tail) return short_of_room();
       auto const [h, t] = split_arrivals(a, head, tail);
@@ -325,7 +349,7 @@ bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& s
       v.tail[c] = static_cast<SIZE>(t);
       pos = std::size_t{starts[c]} + n + t;
     } else {
-      std::size_t room = v.next_start(c) - pos;
+      std::size_t room = next_start(c) - pos;
       while (a > room && slide_next_(v, c, slides, max_slides)) ++room;
       if (a > room) return short_of_room();
       // its old place if it still fits there, else the room's start: not the room's middle, as
@@ -346,14 +370,28 @@ void FloatingSpanHostOps<SIZE>::layout(FloatingSpanState<SIZE>& state, SIZE cons
                                        Moves& moves) {
   auto& v = state.view;
   auto* const arrivals = state.arrivals;
+  // each span's room: its expected arrivals and its reservations not claimed yet
+  auto const room = [&](std::size_t const k) {
+    return std::size_t{arrivals[k]} + v.head[k] + v.tail[k];
+  };
+  // checked before anything changes: every place within what SIZE holds (throws
+  //  std::length_error), the moves' memory taken (one per span at most): a failure leaves the
+  //  layout as it was
+  std::size_t end = 0;
+  for (std::size_t k = 0; k < v.spans; ++k) {
+    end += v.sizes[k] + room(k) + (gaps ? std::size_t{gaps[k]} : 0);
+    if (end > std::size_t{std::numeric_limits<SIZE>::max()})
+      throw std::length_error("FloatingSpanLayout::layout: the block past SIZE");
+  }
+  moves.reserve(moves.size() + v.spans);
   std::size_t pos = 0;
   for (std::size_t k = 0; k < v.spans; ++k) {
-    std::size_t const n = v.sizes[k];
+    std::size_t const n = v.sizes[k], r = room(k);
     if (n > 0) moves.push_back({v.starts[k], static_cast<SIZE>(pos), static_cast<SIZE>(n)});
     v.starts[k] = static_cast<SIZE>(pos);
     v.head[k] = 0;
-    v.tail[k] = arrivals[k];
-    pos += n + arrivals[k] + (gaps ? std::size_t{gaps[k]} : 0);
+    v.tail[k] = static_cast<SIZE>(r);
+    pos += n + r + (gaps ? std::size_t{gaps[k]} : 0);
     arrivals[k] = 0;
   }
   v.capacity = pos;
