@@ -55,16 +55,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <type_traits>
 #include <concepts>
 
-namespace mkn {
-namespace kul {
-namespace dao {
-template <typename T>
-struct column;
-}  // namespace dao
-}  // namespace kul
-}  // namespace mkn
-
 namespace mkn::kul::dao {
+
+template <typename T>
+struct column;  // dao.hpp's, specialised below
 
 // N references into N columns at one row: reads and writes values as a std::array<T, N> does
 template <typename T, std::size_t N>
