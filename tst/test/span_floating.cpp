@@ -9,6 +9,7 @@
 #include <tuple>
 #include <array>
 #include <vector>
+#include <span>
 #include <new>
 #include <limits>
 #include <stdexcept>
@@ -29,8 +30,7 @@ struct Block {
   std::vector<int> slots;
   void layout(Moves const& moves, std::size_t const capacity) {
     std::vector<int> next(capacity, -1);
-    for (auto const& m : moves)
-      for (std::size_t i = 0; i < m.count; ++i) next[m.to + i] = slots[m.from + i];
+    mkn::kul::carry_out(moves, slots, next);
     slots = next;
   }
   void slide(Moves const& moves) {
@@ -49,10 +49,13 @@ struct Block {
   }
 };
 
+using Placement = mkn::kul::FloatingSpanPlacement;
+
 // sizes[k] values in span k, gaps[k] free slots after each
 Layout filled(Block& b, std::vector<std::uint32_t> const& sizes,
-              std::vector<std::uint32_t> const& gaps) {
-  Layout l(sizes.size());
+              std::vector<std::uint32_t> const& gaps,
+              Placement const placement = Placement::packed) {
+  Layout l(sizes.size(), {}, placement);
   for (std::size_t k = 0; k < sizes.size(); ++k) l.expect(k, sizes[k]);
   Moves slides;
   EXPECT_FALSE(l.reserve(slides));  // no block yet
@@ -136,7 +139,8 @@ TEST(FloatingSpanLayout, laid_out_when_short) {
 }
 
 // random arrivals, takes, clears and layouts: every step's values where the layout says
-TEST(FloatingSpanLayout, random_steps) {
+// random arrivals, takes, clears and layouts, placed packed or in regions
+void random_steps(Placement const placement) {
   std::mt19937 rng{7};  // NOLINT(bugprone-random-generator-seed): a failing step reproduces
   auto const pick = [&](std::size_t const n) {
     return std::uniform_int_distribution<std::size_t>{0, n - 1}(rng);
@@ -145,7 +149,7 @@ TEST(FloatingSpanLayout, random_steps) {
   std::size_t constexpr spans = 24;
   std::vector<std::uint32_t> gaps(spans);
   for (auto& g : gaps) g = static_cast<std::uint32_t>(pick(3));
-  auto l = filled(b, std::vector<std::uint32_t>(spans, 2), gaps);
+  auto l = filled(b, std::vector<std::uint32_t>(spans, 2), gaps, placement);
   std::vector<std::size_t> pending(spans);  // reserved, not claimed yet: later reserves keep them
   auto const claim = [&](std::size_t const k, std::size_t const n) {
     if (pick(2))
@@ -202,12 +206,19 @@ TEST(FloatingSpanLayout, random_steps) {
       }
     }
     b.check(l);
+    if (placement == Placement::regions)  // each span and its reservations in its region
+      for (std::size_t k = 0; k < spans; ++k) {
+        EXPECT_LE(l.region(k), l.start(k) - l.head_room(k));
+        EXPECT_LE(l.start(k) + l.size(k) + l.tail_room(k), l.region(k + 1));
+      }
     if (::testing::Test::HasFailure()) FAIL() << "step " << step;
   }
   EXPECT_GT(laid_out, 0u);  // every path taken
-  EXPECT_GT(slid, 0u);
+  EXPECT_EQ(slid > 0, placement == Placement::packed);
   EXPECT_GT(left, 0u);
 }
+TEST(FloatingSpanLayout, random_steps) { random_steps(Placement::packed); }
+TEST(FloatingSpanLayout, random_steps_in_regions) { random_steps(Placement::regions); }
 
 // another memory, as a library with it (mkn::gpu) defines it beside its allocators: here
 //  accessible (the host's steps by default), from a counting allocator; and one the host does
@@ -448,4 +459,103 @@ TEST(FloatingSpanLayout, expected_past_a_count) {
   l.expect(1, 1);  // a total would wrap to 0: nothing expected
   decltype(l)::Moves slides;
   EXPECT_FALSE(l.reserve(slides));  // short: no block
+}
+
+TEST(FloatingSpanLayout, spread_by_weight) {
+  std::array<double, 5> weights{3, 1, 1, 1, 3};
+  std::array<std::uint32_t, 5> gaps{};
+  mkn::kul::spread_by_weight(
+      mkn::kul::WeightedSpread<>{.total = 10, .weights = weights, .gaps = gaps});
+  // running totals 3.33 4.44 5.56 6.67 10, rounded: 3 4 6 7 10
+  EXPECT_EQ(gaps, (std::array<std::uint32_t, 5>{3, 1, 2, 1, 3}));
+  gaps.fill(0);
+  mkn::kul::spread_by_weight(10u, weights, gaps);  // the parameter set made on the fly
+  EXPECT_EQ(gaps, (std::array<std::uint32_t, 5>{3, 1, 2, 1, 3}));
+  weights.fill(0);
+  mkn::kul::spread_by_weight(10u, weights, gaps);
+  EXPECT_EQ(gaps, (std::array<std::uint32_t, 5>{}));  // no weight: none
+}
+
+TEST(FloatingSpanLayout, carry_out) {
+  std::vector<int> column{0, 1, 2, -1, 3, 4, -1};
+  // slides as a reserve gives them: the furthest first, each a value along one slot
+  mkn::kul::carry_out(std::vector<Move>{{5, 6, 1}, {4, 5, 1}, {2, 3, 1}}, column);
+  EXPECT_EQ(column, (std::vector<int>{0, 1, 2, 2, 3, 3, 4}));
+  std::vector<int> overlapping{0, 1, 2, 3, -1, -1};
+  mkn::kul::carry_out(std::vector<Move>{{0, 2, 4}}, overlapping);  // up, overlapping
+  EXPECT_EQ(overlapping, (std::vector<int>{0, 1, 0, 1, 2, 3}));
+  mkn::kul::carry_out(std::vector<Move>{{2, 0, 4}}, overlapping);  // down, overlapping
+  EXPECT_EQ(overlapping, (std::vector<int>{0, 1, 2, 3, 2, 3}));
+}
+
+// in regions: each span centred in its region (its values, gaps and arrivals), arrivals split
+//  within it, never a neighbour slid
+TEST(FloatingSpanLayout, regions) {
+  Block b;
+  auto l = filled(b, {2, 0, 2}, {2, 4, 2}, Placement::regions);
+  EXPECT_EQ(l.capacity(), 12u);
+  EXPECT_EQ(l.region(0), 0u);
+  EXPECT_EQ(l.region(1), 4u);
+  EXPECT_EQ(l.region(2), 8u);
+  EXPECT_EQ(l.region(3), 12u);
+  EXPECT_EQ(l.start(0), 1u);  // (4 - 2) / 2 into its region
+  EXPECT_EQ(l.start(1), 6u);
+  EXPECT_EQ(l.start(2), 9u);
+  b.check(l);
+  Moves slides;
+  l.expect(0, 2);
+  l.expect(1, 3);
+  ASSERT_TRUE(l.reserve(slides));
+  EXPECT_TRUE(slides.empty());
+  EXPECT_EQ(l.head_room(0), 1u);  // 1 free before, 1 after
+  EXPECT_EQ(l.tail_room(0), 1u);
+  EXPECT_EQ(l.head_room(1) + l.tail_room(1), 3u);
+  l.expect(2, 3);  // its region has 2 free: short, the others' reservations stand
+  EXPECT_FALSE(l.reserve(slides));
+  EXPECT_TRUE(slides.empty());
+  auto const moves = l.layout();  // room for every reservation and arrival
+  b.layout(moves, l.capacity());
+  EXPECT_EQ(l.head_room(0) + l.tail_room(0), 2u);
+  EXPECT_EQ(l.head_room(1) + l.tail_room(1), 3u);
+  EXPECT_EQ(l.head_room(2) + l.tail_room(2), 3u);
+  b.check(l);
+}
+
+TEST(FloatingSpanLayout, regions_not_laid) {
+  Layout l(2, {}, Placement::regions);
+  l.expect(0, 1);
+  Moves slides;
+  EXPECT_FALSE(l.reserve(slides));  // no regions yet: lay out
+  EXPECT_FALSE(l.regions_laid());
+  std::ignore = l.layout();
+  EXPECT_TRUE(l.regions_laid());
+  EXPECT_EQ(l.head_room(0) + l.tail_room(0), 1u);
+}
+
+// the review's cases: weights whose product with the total, or sum, overflows; a fold that throws
+//  part way through changes nothing
+TEST(FloatingSpanLayout, spread_huge_weights) {
+  std::array<std::uint32_t, 2> gaps{};
+  std::array<double, 1> one{1e308};
+  mkn::kul::spread_by_weight(10u, one, std::span{gaps}.first<1>());
+  EXPECT_EQ(gaps[0], 10u);
+  std::array<double, 2> two{1e308, 1e308};
+  mkn::kul::spread_by_weight(10u, two, gaps);
+  EXPECT_EQ(gaps, (std::array<std::uint32_t, 2>{5, 5}));
+}
+
+TEST(FloatingSpanLayout, fold_throws_unchanged) {
+  mkn::kul::FloatingSpanLayout<std::uint8_t> l(2, {}, Placement::regions);
+  l.expect(0, 1);
+  l.expect(1, 1);
+  std::ignore = l.layout();  // a reservation in each, unclaimed
+  l.expect(0, 1);
+  l.expect(1, 255);  // 255 + its reservation: past uint8_t
+  decltype(l)::Moves slides;
+  EXPECT_THROW(std::ignore = l.reserve(slides), std::length_error);
+  EXPECT_EQ(l.state().arrivals[0], 1u);  // as they were
+  EXPECT_EQ(l.head_room(0) + l.tail_room(0), 1u);
+  EXPECT_EQ(l.head_room(1) + l.tail_room(1), 1u);
+  EXPECT_THROW(std::ignore = l.reserve(slides), std::length_error);  // again: no double count
+  EXPECT_EQ(l.state().arrivals[0], 1u);
 }
