@@ -531,3 +531,31 @@ TEST(FloatingSpanLayout, regions_not_laid) {
   EXPECT_TRUE(l.regions_laid());
   EXPECT_EQ(l.head_room(0) + l.tail_room(0), 1u);
 }
+
+// the review's cases: weights whose product with the total, or sum, overflows; a fold that throws
+//  part way through changes nothing
+TEST(FloatingSpanLayout, spread_huge_weights) {
+  std::array<std::uint32_t, 2> gaps{};
+  std::array<double, 1> one{1e308};
+  mkn::kul::spread_by_weight(10u, one, std::span{gaps}.first<1>());
+  EXPECT_EQ(gaps[0], 10u);
+  std::array<double, 2> two{1e308, 1e308};
+  mkn::kul::spread_by_weight(10u, two, gaps);
+  EXPECT_EQ(gaps, (std::array<std::uint32_t, 2>{5, 5}));
+}
+
+TEST(FloatingSpanLayout, fold_throws_unchanged) {
+  mkn::kul::FloatingSpanLayout<std::uint8_t> l(2, {}, Placement::regions);
+  l.expect(0, 1);
+  l.expect(1, 1);
+  std::ignore = l.layout();  // a reservation in each, unclaimed
+  l.expect(0, 1);
+  l.expect(1, 255);  // 255 + its reservation: past uint8_t
+  decltype(l)::Moves slides;
+  EXPECT_THROW(std::ignore = l.reserve(slides), std::length_error);
+  EXPECT_EQ(l.state().arrivals[0], 1u);  // as they were
+  EXPECT_EQ(l.head_room(0) + l.tail_room(0), 1u);
+  EXPECT_EQ(l.head_room(1) + l.tail_room(1), 1u);
+  EXPECT_THROW(std::ignore = l.reserve(slides), std::length_error);  // again: no double count
+  EXPECT_EQ(l.state().arrivals[0], 1u);
+}

@@ -196,12 +196,17 @@ WeightedSpread(std::size_t, Weights&&, Gaps&&)
 template <typename SIZE>
 void spread_by_weight(WeightedSpread<SIZE> const& spread) {
   auto const& [total, weights, gaps] = spread;
+  // the weights scaled by the largest (each at most 1, their sum at most their count): no
+  //  overflow in a sum or a share however large they are
+  double top = 0;
+  for (auto const w : weights) top = w > top ? w : top;
   double sum = 0;
-  for (auto const w : weights) sum += w;
+  if (top > 0)
+    for (auto const w : weights) sum += w / top;
   double running = 0;
   std::size_t given = 0;
   for (std::size_t k = 0; k < gaps.size(); ++k) {
-    if (sum > 0) running += static_cast<double>(total) * weights[k] / sum;
+    if (sum > 0) running += static_cast<double>(total) * (weights[k] / top / sum);
     auto const upto = static_cast<std::size_t>(std::llround(running));
     gaps[k] = static_cast<SIZE>(upto - given);
     given = upto;
@@ -251,15 +256,17 @@ struct FloatingSpanHostOps {
   template <typename Moves>
   static bool reserve_packed_(FloatingSpanState<SIZE>& state, Moves& slides);
   static bool reserve_in_regions_(FloatingSpanState<SIZE>& state);
-  // reservations not claimed yet: arrivals again, placed with the new ones (throws past SIZE)
+  // reservations not claimed yet: arrivals again, placed with the new ones (throws past SIZE,
+  //  every span checked before any changes: a throw leaves them as they were)
   static void fold_reservations_(FloatingSpanState<SIZE>& state) {
     auto const& v = state.view;
-    for (std::size_t c = 0; c < v.spans; ++c) {
-      std::size_t const a = std::size_t{state.arrivals[c]} + v.head[c] + v.tail[c];
-      if (a > std::size_t{(std::numeric_limits<SIZE>::max)()})
+    auto const folded = [&](std::size_t const c) {
+      return std::size_t{state.arrivals[c]} + v.head[c] + v.tail[c];
+    };
+    for (std::size_t c = 0; c < v.spans; ++c)
+      if (folded(c) > std::size_t{(std::numeric_limits<SIZE>::max)()})
         throw std::length_error("FloatingSpanLayout::reserve: arrivals past SIZE");
-      state.arrivals[c] = static_cast<SIZE>(a);
-    }
+    for (std::size_t c = 0; c < v.spans; ++c) state.arrivals[c] = static_cast<SIZE>(folded(c));
     zero(v.head, v.spans);
     zero(v.tail, v.spans);
   }
