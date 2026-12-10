@@ -161,6 +161,13 @@ MKN_KUL_FN_SIG_RET inline std::string local_separators(std::string s);
 // local_separators
 MKN_KUL_FN_SIG_RET inline std::string locl(std::string s) { return local_separators(std::move(s)); }
 
+// the paths a line lists, as written (a settings file's or project file's value), each with
+//  local_separators: whitespace separates, "..." / '...' group (literal inside), "\ " outside
+//  quotes is a space, any other backslash is a separator (C:\SDK\lib). Not cli::asArgs: that is
+//  for command lines, where a backslash escapes
+MKN_KUL_FN_SIG_RET inline std::vector<std::string> parse_list(std::string const& s)
+    KTHROW(Exception);
+
 namespace detail {
 // for a shell, spaces escaped on nix and backslashes doubled on Windows
 inline std::string esc(std::string s);
@@ -297,11 +304,10 @@ class Dir : public fsys::Item {
   static inline std::optional<std::string> REAL_OR_NULL(std::string const& s)
       KTHROW(fsys::Exception);
 
-  // the paths a line lists, as written (a settings file's or project file's value), each with
-  //  local_separators: whitespace separates, "..." / '...' group (literal inside), "\ " outside
-  //  quotes is a space, any other backslash is the path's (C:\SDK\lib). Not cli::asArgs: that is
-  //  for command lines, where a backslash escapes
-  static inline std::vector<std::string> PARSE_LIST(std::string const& s) KTHROW(fsys::Exception);
+  // fsys::parse_list: directories a line lists
+  static std::vector<std::string> PARSE_LIST(std::string const& s) KTHROW(fsys::Exception) {
+    return fsys::parse_list(s);
+  }
 
 #ifdef _WIN32
   static std::string SEP() { return std::string("\\"); }
@@ -350,6 +356,11 @@ class File : public fsys::Item {
   Dir _d;
 
  public:
+  // fsys::parse_list: files a line lists
+  static std::vector<std::string> PARSE_LIST(std::string const& s) KTHROW(fsys::Exception) {
+    return fsys::parse_list(s);
+  }
+
   File() : _n(), _d() {}
   File(std::string const& n, bool m = false) : _n(Dir::LOCL(n)) {
     // _d starts empty so is() stats _n as-given (Dir::join returns it unprefixed),
@@ -496,13 +507,12 @@ inline std::string mkn::kul::Dir::REAL(std::string const& s) KTHROW(fsys::Except
   KEXCEPT(fsys::Exception, "Item: \"" + s + "\" does not exist");
 }
 
-inline std::vector<std::string> mkn::kul::Dir::PARSE_LIST(std::string const& s)
-    KTHROW(fsys::Exception) {
+inline std::vector<std::string> mkn::kul::fsys::parse_list(std::string const& s) KTHROW(Exception) {
   std::vector<std::string> out;
   std::string cur;
   char quote = 0;
   auto const push = [&]() {
-    if (cur.size()) out.push_back(fsys::local_separators(cur));
+    if (cur.size()) out.push_back(local_separators(cur));
     cur.clear();
   };
   for (std::size_t i = 0; i < s.size(); ++i) {
@@ -521,7 +531,7 @@ inline std::vector<std::string> mkn::kul::Dir::PARSE_LIST(std::string const& s)
     else
       cur += c;
   }
-  if (quote) KEXCEPT(fsys::Exception, "Unclosed quote in: " + s);
+  if (quote) KEXCEPT(Exception, "Unclosed quote in: " + s);
   push();
   return out;
 }

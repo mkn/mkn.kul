@@ -296,3 +296,10 @@ TEST(OperatingSystemTests, DirParseList) {
   EXPECT_EQ(Dir::PARSE_LIST("pre\"mid dle\"post"), L({"premid dlepost"}));
   EXPECT_THROW(Dir::PARSE_LIST("\"open"), mkn::kul::fsys::Exception);
 }
+
+TEST(OperatingSystemTests, FileParseList) {  // Dir's: one fsys::parse_list
+  using V = std::vector<std::string>;
+  EXPECT_EQ(mkn::kul::File::PARSE_LIST("foo \"a b/libbar.a\" C:\\x\\baz.lib"),
+            (V{"foo", mkn::kul::fsys::local_separators("a b/libbar.a"),
+               mkn::kul::fsys::local_separators("C:\\x\\baz.lib")}));
+}
