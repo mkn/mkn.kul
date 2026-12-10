@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  owning form
 
 #include "mkn/kul/span/span.hpp"
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <array>
 #include <limits>
@@ -106,23 +107,26 @@ class NestedSpanLayout {
   }
 
   // the nodes of level l, node i's children (level l + 1) as [first, last)
-  std::size_t nodes(std::size_t const l) const { return m_leaf_first[l].size() - 1; }
-  std::pair<std::size_t, std::size_t> children(std::size_t const l, std::size_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET std::size_t nodes(std::size_t const l) const {
+    return m_leaf_first[l].size() - 1;
+  }
+  MKN_KUL_FN_SIG_ALL_RET std::pair<std::size_t, std::size_t> children(std::size_t const l,
+                                                                      std::size_t const i) const {
     return {m_first[l][i], m_first[l][i + 1]};
   }
 
   // node i of level l: its offset in the block and its values (empty: where its leaves would be)
-  SIZE offset(std::size_t const l, std::size_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET SIZE offset(std::size_t const l, std::size_t const i) const {
     auto const lo = m_leaf_first[l][i];
     return lo < m_leaf_offsets.size() ? m_leaf_offsets[lo] : m_size;
   }
-  SIZE size(std::size_t const l, std::size_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET SIZE size(std::size_t const l, std::size_t const i) const {
     auto const lo = m_leaf_first[l][i], hi = m_leaf_first[l][i + 1];
     return hi == lo ? 0 : m_leaf_offsets[hi - 1] + m_leaf_sizes[hi - 1] - m_leaf_offsets[lo];
   }
 
   // the block's values the layout takes: the last leaf's end
-  SIZE size() const { return m_size; }
+  MKN_KUL_FN_SIG_ALL_RET SIZE size() const { return m_size; }
 
  private:
   std::array<std::vector<std::size_t>, depth - 1> m_first{};   // per level, CSR over the next
@@ -144,12 +148,12 @@ class NestedSpanSet {
       : m_base{base}, m_layout{std::move(layout)} {}
 
   // node i of level l
-  span_type span(std::size_t const l, std::size_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET span_type span(std::size_t const l, std::size_t const i) const {
     return {m_base + m_layout->offset(l, i), m_layout->size(l, i)};
   }
   // the node down a path: i0 a node of level 0, then each index a child of the one before
   template <typename... I>
-  span_type at(I const... path) const {
+  MKN_KUL_FN_SIG_ALL_RET span_type at(I const... path) const {
     static_assert(sizeof...(I) >= 1 && sizeof...(I) <= depth, "NestedSpanSet::at: path length");
     std::size_t l = 0, i = 0;
     bool first = true;
@@ -159,9 +163,11 @@ class NestedSpanSet {
     return span(l, i);
   }
 
-  T* data() const { return m_base; }
-  layout_type const& layout() const { return *m_layout; }
-  SIZE size() const { return m_layout->size(); }  // the values the layout takes
+  MKN_KUL_FN_SIG_ALL_RET T* data() const { return m_base; }
+  MKN_KUL_FN_SIG_ALL_RET layout_type const& layout() const { return *m_layout; }
+  MKN_KUL_FN_SIG_ALL_RET SIZE size() const {
+    return m_layout->size();
+  }  // the values the layout takes
 
   // the same layout over other memory (e.g. a block's copy)
   NestedSpanSet over(T* const base) const { return {base, m_layout}; }

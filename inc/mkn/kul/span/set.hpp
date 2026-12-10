@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  carved into the set's spans
 
 #include "mkn/kul/span/span.hpp"
+#include "mkn/kul/lang/cpp/compiler/def.hpp"
 
 #include <memory>
 #include <vector>
@@ -63,12 +64,12 @@ class SpanSet {
 
   span_type operator[](std::size_t i) const { return m_spans[i]; }
 
-  auto begin() const { return m_spans.begin(); }
-  auto end() const { return m_spans.end(); }
+  MKN_KUL_FN_SIG_ALL_RET auto begin() const { return m_spans.begin(); }
+  MKN_KUL_FN_SIG_ALL_RET auto end() const { return m_spans.end(); }
 
   // the values of every span
-  SIZE const& size() const { return m_size; }
-  std::size_t spans() const { return m_spans.size(); }
+  MKN_KUL_FN_SIG_ALL_RET SIZE const& size() const { return m_size; }
+  MKN_KUL_FN_SIG_ALL_RET std::size_t spans() const { return m_spans.size(); }
 
  private:
   std::vector<span_type> m_spans;
