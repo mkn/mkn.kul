@@ -2,6 +2,8 @@
 [
   # libstdc++ 14 <format> forward declares std::vector, iwyu credits it when only a declaration is needed
   { symbol: ["std::vector", "private", "<vector>", "public"] },
+  # libstdc++ 14 <variant> declares std::tuple, iwyu credits it; <tuple> instead
+  { symbol: ["std::tuple", "private", "<tuple>", "public"] },
 
   # glibc's internal headers (bits/...): not on musl, the public header instead
   { include: ["<bits/types/struct_rusage.h>", "private", "<sys/resource.h>", "public"] },

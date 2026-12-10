@@ -33,7 +33,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 // DAOs: plain parameter sets, one definition per DAO in every storage mode: val owns its data
 //  (stored, queued, sent), ref / crt are views of one for a call (a parameter only, never kept).
-//  Members of 8 bytes or less that are trivially copyable are values in every mode.
+//  Members of 8 bytes or less that are trivially copyable are values in those modes. col / ccol:
+//  a row of columns (dao/columns.hpp), every member a reference into its columns
 
 #include "mkn/kul/except.hpp"
 
@@ -54,7 +55,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 namespace mkn::kul::dao {
 
-enum class Mode : std::uint8_t { val, ref, crt };
+enum class Mode : std::uint8_t { val, ref, crt, col, ccol };
 // written: values as written, a typed one kept as text<T> until resolved (properties); resolved:
 //  the values themselves, what is encoded (bon, CBOR) and used
 enum class Stage : std::uint8_t { resolved, written };
@@ -64,16 +65,38 @@ struct Spec {
   Stage stage = Stage::resolved;
 };
 
-inline constexpr Spec val{}, ref{.mode = Mode::ref}, crt{.mode = Mode::crt},
-    written{.stage = Stage::written};
+inline constexpr Spec val{}, ref{.mode = Mode::ref}, crt{.mode = Mode::crt}, col{.mode = Mode::col},
+    ccol{.mode = Mode::ccol}, written{.stage = Stage::written};
 
 template <typename T>
 concept Small = std::is_trivially_copyable_v<T> and sizeof(T) <= 8;
 
-// T, T& or T const& for S
+// how a member of type T lies in columns, and its reference at a row: defined in dao/columns.hpp
+//  for trivially copyable scalars and std::arrays of them, specialised for others
+template <typename T>
+struct column;  // IWYU pragma: keep (specialised by users)
+
+namespace detail {
 template <Spec S, typename T>
-using of = std::conditional_t<S.mode == Mode::val or Small<T>, T,
-                              std::conditional_t<S.mode == Mode::ref, T&, T const&>>;
+struct of {
+  using type = std::conditional_t<S.mode == Mode::val or Small<T>, T,
+                                  std::conditional_t<S.mode == Mode::ref, T&, T const&>>;
+};
+template <Spec S, typename T>
+  requires(S.mode == Mode::col)
+struct of<S, T> {
+  using type = typename column<T>::reference;
+};
+template <Spec S, typename T>
+  requires(S.mode == Mode::ccol)
+struct of<S, T> {
+  using type = typename column<T const>::reference;
+};
+}  // namespace detail
+
+// T, T& or T const& for S; a column reference in col / ccol
+template <Spec S, typename T>
+using of = typename detail::of<S, T>::type;
 
 // a string is a list of chars, a special case: std::string
 template <Spec S, typename T>
