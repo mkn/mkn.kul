@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  a row of columns (dao/columns.hpp), every member a reference into its columns
 
 #include "mkn/kul/except.hpp"
+#include "mkn/kul/dao/fn.hpp"  // IWYU pragma: export
 
 #include <charconv>
 #include <concepts>
@@ -392,19 +393,5 @@ void mkn::kul::dao::detail::settle(A const& from, B& to, auto const& resolve) {
     (settle(std::get<I>(src).value, std::get<I>(dst).value, resolve), ...);
   }(std::make_index_sequence<std::tuple_size_v<decltype(src)>>{});
 }
-
-// fn(Dao const&) also callable as fn(args...), for templates where `{args...}` can't be deduced:
-//  Dao is a template name deduced from the braces, it cannot be parenthesised. ret: the return
-//  type with any attributes and specifiers ([[nodiscard]] int, constexpr void)
-// NOLINTBEGIN(bugprone-macro-parentheses)
-#define MKN_KUL_DAO_FN(ret, fn, Dao)                                                             \
-  ret fn(auto&& first, auto&&... args)                                                           \
-    requires(not std::is_same_v<std::decay_t<decltype(first)>,                                   \
-                                decltype(Dao{std::forward<decltype(first)>(first),               \
-                                             std::forward<decltype(args)>(args)...})>)           \
-  {                                                                                              \
-    return fn(Dao{std::forward<decltype(first)>(first), std::forward<decltype(args)>(args)...}); \
-  }
-// NOLINTEND(bugprone-macro-parentheses)
 
 #endif  // MKN_KUL_DAO_HPP_

@@ -55,7 +55,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/meta.hpp"
-#include "mkn/kul/dao.hpp"
+#include "mkn/kul/dao/fn.hpp"
 
 #include <array>
 #include <vector>
