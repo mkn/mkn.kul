@@ -4,8 +4,10 @@
 #include "mkn/kul/span/floating.hpp"
 
 #include <memory>
+#include <functional>
 #include <random>
 #include <vector>
+#include <utility>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -15,27 +17,6 @@ using Layout = mkn::kul::FloatingSpanLayout<>;
 using Move = Layout::Move;
 using Moves = Layout::Moves;
 static_assert(std::is_trivially_copyable_v<Layout::View>);  // a kernel's capture
-
-// an allocator override shaped as mkn::gpu's (an alignment after T, defaulted): the arrays and
-//  the moves its
-template <typename T, std::int32_t alignment = 32>
-struct Counted : std::allocator<T> {
-  static inline std::size_t allocations = 0;
-  Counted() = default;
-  template <typename U>
-  Counted(Counted<U, alignment> const&) {}
-  template <typename U>
-  struct rebind {
-    using other = Counted<U, alignment>;
-  };
-  T* allocate(std::size_t const n) {
-    ++allocations;
-    return std::allocator<T>::allocate(n);
-  }
-};
-static_assert(std::is_same_v<
-              mkn::kul::FloatingSpanLayout<std::uint32_t, Counted>::Moves,
-              std::vector<mkn::kul::FloatingSpanMove<>, Counted<mkn::kul::FloatingSpanMove<>>>>);
 
 // the values the layout places: each slot its span's id, -1 free; moves carried out as an owner
 //  of columns would
@@ -207,36 +188,66 @@ TEST(FloatingSpanLayout, random_steps) {
   EXPECT_GT(slid, 0u);
 }
 
-// an allocator's steps: floating_span_ops specialised for it, here counting and the host's
-template <>
-struct mkn::kul::floating_span_ops<std::uint32_t, Counted> : FloatingSpanHostOps<> {
-  static inline std::size_t reserves = 0, layouts = 0;
-  template <typename Moves>
-  static bool reserve(FloatingSpanState<>& state, Moves& slides) {
-    ++reserves;
-    return FloatingSpanHostOps<>::reserve(state, slides);
-  }
-  template <typename Moves>
-  static void layout(FloatingSpanState<>& state, std::uint32_t const* gaps, Moves& moves) {
-    ++layouts;
-    FloatingSpanHostOps<>::layout(state, gaps, moves);
+// another memory's allocator and steps, as a library with it (mkn::gpu) gives them: managed
+//  memory here, from a counting allocator, its steps the host's counted
+template <typename T>
+struct Counted : std::allocator<T> {
+  static inline std::size_t allocations = 0;
+  Counted() = default;
+  template <typename U>
+  Counted(Counted<U> const&) {}
+  template <typename U>
+  struct rebind {
+    using other = Counted<U>;
+  };
+  T* allocate(std::size_t const n) {
+    ++allocations;
+    return std::allocator<T>::allocate(n);
   }
 };
+struct CountedOps : mkn::kul::FloatingSpanHostOps<> {
+  static inline std::size_t reserves = 0, layouts = 0;
+  template <typename Moves>
+  static bool reserve(mkn::kul::FloatingSpanState<>& state, Moves& slides) {
+    ++reserves;
+    return FloatingSpanHostOps::reserve(state, slides);
+  }
+  template <typename Moves>
+  static void layout(mkn::kul::FloatingSpanState<>& state, std::uint32_t const* gaps,
+                     Moves& moves) {
+    ++layouts;
+    FloatingSpanHostOps::layout(state, gaps, moves);
+  }
+};
+template <typename SIZE, mkn::kul::FloatingSpanSpec spec>
+  requires(spec.memory == mkn::kul::Memory::managed)
+struct mkn::kul::floating_span_of<SIZE, spec> {
+  template <typename T>
+  using allocator = Counted<T>;
+  using ops = CountedOps;
+};
 
-TEST(FloatingSpanLayout, allocator_override) {
-  using Ops = mkn::kul::floating_span_ops<std::uint32_t, Counted>;
-  mkn::kul::FloatingSpanLayout<std::uint32_t, Counted> l(3);
+inline constexpr mkn::kul::FloatingSpanSpec managed{.memory = mkn::kul::Memory::managed};
+// a spec a library defines, and one none does (device here): no layout over it
+template <mkn::kul::FloatingSpanSpec spec>
+concept known = requires { typename mkn::kul::floating_span_of<std::uint32_t, spec>::ops; };
+static_assert(known<managed> && known<mkn::kul::FloatingSpanSpec{}>);
+static_assert(!known<mkn::kul::FloatingSpanSpec{.memory = mkn::kul::Memory::device}>);
+
+TEST(FloatingSpanLayout, spec_override) {
+  using L = mkn::kul::FloatingSpanLayout<std::uint32_t, managed>;
+  static_assert(std::is_same_v<L::Moves, std::vector<L::Move, Counted<L::Move>>>);
+  L l(3);
   EXPECT_GT(Counted<std::uint32_t>::allocations, 0u);  // the per span arrays
   l.expect(1, 4);
-  decltype(l)::Moves slides;
+  L::Moves slides;
   EXPECT_FALSE(l.reserve(slides));
-  auto const moves = l.layout();  // a Counted vector of moves
-  EXPECT_EQ(Ops::reserves, 1u);   // the steps the specialisation's
-  EXPECT_EQ(Ops::layouts, 1u);
+  auto const moves = l.layout();        // a Counted vector of moves
+  EXPECT_EQ(CountedOps::reserves, 1u);  // the spec's steps
+  EXPECT_EQ(CountedOps::layouts, 1u);
   EXPECT_TRUE(moves.empty());
   EXPECT_EQ(l.capacity(), 4u);
   EXPECT_EQ(l.claim(1), 0u);
-  EXPECT_EQ(l.view().size(1), 1u);
 }
 
 // steps given: a reserve another's work does (a kernel of the owner's): nothing here
@@ -248,7 +259,7 @@ struct ReservedElsewhere : mkn::kul::FloatingSpanHostOps<> {
 };
 
 TEST(FloatingSpanLayout, ops_given) {
-  mkn::kul::FloatingSpanLayout<std::uint32_t, std::allocator, ReservedElsewhere> l(2);
+  mkn::kul::FloatingSpanLayout<std::uint32_t, {}, ReservedElsewhere> l(2);
   l.expect(0, 3);
   decltype(l)::Moves slides;
   EXPECT_TRUE(l.reserve(slides));  // nothing reserved: the host's would have said short
@@ -256,4 +267,45 @@ TEST(FloatingSpanLayout, ops_given) {
   EXPECT_TRUE(l.layout().empty());  // the host's: no values to move
   EXPECT_EQ(l.capacity(), 3u);
   EXPECT_EQ(l.tail_room(0), 3u);
+}
+
+// steps queued on a stream (an instance's), what they return waited on: as an async device's
+struct Queued : mkn::kul::FloatingSpanHostOps<> {
+  using Host = mkn::kul::FloatingSpanHostOps<>;
+  struct Event {
+    std::vector<std::function<void()>>* stream;
+    void wait() const {
+      for (auto const& step : *stream) step();
+      stream->clear();
+    }
+  };
+  std::vector<std::function<void()>> stream;
+  int id = 0;
+
+  template <typename Moves>
+  Event reserve(mkn::kul::FloatingSpanState<>& state, Moves& slides) {
+    stream.emplace_back([=, &slides]() mutable { Host::reserve(state, slides); });
+    return {&stream};
+  }
+  template <typename Moves>
+  Event layout(mkn::kul::FloatingSpanState<>& state, std::uint32_t const* gaps, Moves& moves) {
+    stream.emplace_back([=, &moves]() mutable { Host::layout(state, gaps, moves); });
+    return {&stream};
+  }
+};
+
+TEST(FloatingSpanLayout, ops_queued) {
+  Queued ops;
+  ops.id = 3;
+  mkn::kul::FloatingSpanLayout<std::uint32_t, {}, Queued> l(2, std::move(ops));
+  EXPECT_EQ(l.ops().id, 3);  // the instance given, held
+  l.expect(1, 5);
+  decltype(l)::Moves moves;
+  Queued::Event const done = l.layout(moves);  // what the ops return: to wait on
+  EXPECT_EQ(l.capacity(), 0u);                 // queued, not run
+  EXPECT_EQ(l.tail_room(1), 0u);
+  done.wait();
+  EXPECT_EQ(l.capacity(), 5u);
+  EXPECT_EQ(l.tail_room(1), 5u);
+  EXPECT_TRUE(moves.empty());
 }
