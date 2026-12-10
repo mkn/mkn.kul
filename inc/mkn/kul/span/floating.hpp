@@ -55,13 +55,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 #include "mkn/kul/meta.hpp"
-#include "mkn/kul/dao.hpp"
+#include "mkn/kul/dao/fn.hpp"
 
 #include <array>
 #include <vector>
 #include <stdexcept>
 #include <limits>
-#include <utility>
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
@@ -69,7 +68,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <concepts>
 #include <span>
 #include <ranges>
-#include <type_traits>
 #include <iterator>
 
 namespace mkn::kul {
