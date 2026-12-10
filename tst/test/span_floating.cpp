@@ -12,19 +12,41 @@
 namespace {
 using Layout = mkn::kul::FloatingSpanLayout<>;
 using Move = Layout::Move;
+using Moves = Layout::Moves;
 static_assert(std::is_trivially_copyable_v<Layout::View>);  // a kernel's capture
+
+// an allocator override shaped as mkn::gpu's (an alignment after T, defaulted): the arrays and
+//  the moves its
+template <typename T, std::int32_t alignment = 32>
+struct Counted : std::allocator<T> {
+  static inline std::size_t allocations = 0;
+  Counted() = default;
+  template <typename U>
+  Counted(Counted<U, alignment> const&) {}
+  template <typename U>
+  struct rebind {
+    using other = Counted<U, alignment>;
+  };
+  T* allocate(std::size_t const n) {
+    ++allocations;
+    return std::allocator<T>::allocate(n);
+  }
+};
+static_assert(std::is_same_v<
+              mkn::kul::FloatingSpanLayout<std::uint32_t, Counted>::Moves,
+              std::vector<mkn::kul::FloatingSpanMove<>, Counted<mkn::kul::FloatingSpanMove<>>>>);
 
 // the values the layout places: each slot its span's id, -1 free; moves carried out as an owner
 //  of columns would
 struct Block {
   std::vector<int> slots;
-  void layout(std::vector<Move> const& moves, std::size_t const capacity) {
+  void layout(Moves const& moves, std::size_t const capacity) {
     std::vector<int> next(capacity, -1);
     for (auto const& m : moves)
       for (std::size_t i = 0; i < m.count; ++i) next[m.to + i] = slots[m.from + i];
     slots = next;
   }
-  void slide(std::vector<Move> const& moves) {
+  void slide(Moves const& moves) {
     for (auto const& m : moves)
       for (std::size_t i = 0; i < m.count; ++i)
         slots[m.to + i] = slots[m.from + i], slots[m.from + i] = -1;
@@ -45,7 +67,7 @@ Layout filled(Block& b, std::vector<std::uint32_t> const& sizes,
               std::vector<std::uint32_t> const& gaps) {
   Layout l(sizes.size());
   for (std::size_t k = 0; k < sizes.size(); ++k) l.expect(k, sizes[k]);
-  std::vector<Move> slides;
+  Moves slides;
   EXPECT_FALSE(l.reserve(slides));  // no block yet
   {
     auto const moves = l.layout();  // capacity() after it
@@ -81,7 +103,7 @@ TEST(FloatingSpanLayout, arrivals_in_head_and_tail_room) {
   Block b;
   auto l = filled(b, {3, 0, 2, 0}, {2, 2, 2, 2});
   l.expect(2, 3);
-  std::vector<Move> slides;
+  Moves slides;
   ASSERT_TRUE(l.reserve(slides));
   EXPECT_TRUE(slides.empty());
   EXPECT_EQ(l.head_room(2), 2u);  // 4 free before, 4 after: the even split
@@ -101,9 +123,9 @@ TEST(FloatingSpanLayout, neighbours_slid) {
   Block b;
   auto l = filled(b, {2, 2, 2}, {0, 0, 3});
   l.expect(0, 1);  // no room after span 0: span 1 slides, span 2 first to make it room
-  std::vector<Move> slides;
+  Moves slides;
   ASSERT_TRUE(l.reserve(slides));
-  EXPECT_EQ(slides, (std::vector<Move>{{4, 6, 1}, {2, 4, 1}}));
+  EXPECT_EQ(slides, (Moves{{4, 6, 1}, {2, 4, 1}}));
   b.slide(slides);
   b.slots[l.claim(0)] = 0;
   b.check(l);
@@ -113,7 +135,7 @@ TEST(FloatingSpanLayout, laid_out_when_short) {
   Block b;
   auto l = filled(b, {2, 2, 2}, {0, 0, 3});
   l.expect(1, 50);
-  std::vector<Move> slides;
+  Moves slides;
   ASSERT_FALSE(l.reserve(slides));
   b.slide(slides);
   {
@@ -128,7 +150,7 @@ TEST(FloatingSpanLayout, laid_out_when_short) {
 
 // random arrivals, takes, clears and layouts: every step's values where the layout says
 TEST(FloatingSpanLayout, random_steps) {
-  std::mt19937 rng{7};
+  std::mt19937 rng{7};  // NOLINT(bugprone-random-generator-seed): a failing step reproduces
   auto const pick = [&](std::size_t const n) {
     return std::uniform_int_distribution<std::size_t>{0, n - 1}(rng);
   };
@@ -156,7 +178,7 @@ TEST(FloatingSpanLayout, random_steps) {
         std::vector<std::size_t> into(1 + pick(4)), n(into.size());
         for (std::size_t j = 0; j < into.size(); ++j)
           l.expect(into[j] = pick(spans), n[j] = 1 + pick(5));
-        std::vector<Move> slides;
+        Moves slides;
         if (!l.reserve(slides)) {
           b.slide(slides);
           auto const moves = l.layout(gaps.data());
@@ -182,4 +204,16 @@ TEST(FloatingSpanLayout, random_steps) {
   }
   EXPECT_GT(laid_out, 0u);  // both paths taken
   EXPECT_GT(slid, 0u);
+}
+
+TEST(FloatingSpanLayout, allocator_override) {
+  mkn::kul::FloatingSpanLayout<std::uint32_t, Counted> l(3);
+  EXPECT_GT(Counted<std::uint32_t>::allocations, 0u);  // the per span arrays
+  l.expect(1, 4);
+  auto const moves = l.layout();  // a Counted vector of moves
+  EXPECT_TRUE(moves.empty());
+  EXPECT_EQ(l.capacity(), 4u);
+  EXPECT_EQ(l.claim(1), 0u);
+  auto const v = l.view();
+  EXPECT_EQ(v.size(1), 1u);
 }

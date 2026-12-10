@@ -137,17 +137,16 @@ struct FloatingSpanView {
   }
 };
 
-namespace detail {
-template <typename T>
-using floating_std_vector = std::vector<T>;
-}
-
-// Vec: the per span arrays' container (an allocator's vector: the view's pointers its data())
-template <typename SIZE = std::uint32_t,
-          template <typename> typename Vec = detail::floating_std_vector>
+// Alloc: the allocator of the per span arrays (the view's pointers) and of the moves it returns,
+//  eg managed memory (mkn::gpu::ManagedAllocator): the host lays out, kernels read the view,
+//  claim slots and carry out the moves
+template <typename SIZE = std::uint32_t, template <typename> typename Alloc = std::allocator>
 class FloatingSpanLayout {
  public:
+  template <typename T>
+  using vector_t = std::vector<T, Alloc<T>>;
   using Move = FloatingSpanMove<SIZE>;
+  using Moves = vector_t<Move>;
   using View = FloatingSpanView<SIZE>;
   // spans a run may slide through to free a slot (each moving one value), before a layout
   static constexpr std::size_t max_slides = 8;
@@ -175,12 +174,12 @@ class FloatingSpanLayout {
   //  through max_slides of them): those moves appended to slides, in the order they are carried
   //  out. False: some span is short, the arrivals kept for layout() (the slides made stand: carry
   //  them out first)
-  bool reserve(std::vector<Move>& slides);
+  bool reserve(Moves& slides);
 
   // the spans laid out in a new block (capacity() its size after): each after the last, gaps[k]
   //  free slots after it (nullptr: none) plus its expected arrivals, those its tail room. Returns
   //  the moves of the non empty spans from the old block into the new one
-  std::vector<Move> layout(SIZE const* gaps = nullptr);
+  Moves layout(SIZE const* gaps = nullptr);
 
   // span k emptied (its slots free)
   void clear(std::size_t const k) { sizes_[k] = 0; }
@@ -201,7 +200,7 @@ class FloatingSpanLayout {
   }
   // the next non empty span after c slid up one slot into its free slot after it, making that
   //  free first by sliding the span after it (and so on, depth spans): a free slot after c
-  bool slide_next_(std::size_t const c, std::vector<Move>& slides, std::size_t const depth) {
+  bool slide_next_(std::size_t const c, Moves& slides, std::size_t const depth) {
     auto const v = view();
     for (std::size_t k = c + 1; k < spans(); ++k)
       if (sizes_[k]) {
@@ -218,11 +217,11 @@ class FloatingSpanLayout {
   }
 
   std::size_t capacity_ = 0;
-  Vec<SIZE> starts_, sizes_, head_, tail_, arrivals_;
+  vector_t<SIZE> starts_, sizes_, head_, tail_, arrivals_;
 };
 
-template <typename SIZE, template <typename> typename Vec>
-bool FloatingSpanLayout<SIZE, Vec>::reserve(std::vector<Move>& slides) {
+template <typename SIZE, template <typename> typename Alloc>
+bool FloatingSpanLayout<SIZE, Alloc>::reserve(Moves& slides) {
   auto* const arrivals = arrivals_.data();
   std::fill(head_.data(), head_.data() + spans(), SIZE{0});
   std::fill(tail_.data(), tail_.data() + spans(), SIZE{0});
@@ -264,9 +263,9 @@ bool FloatingSpanLayout<SIZE, Vec>::reserve(std::vector<Move>& slides) {
   return true;
 }
 
-template <typename SIZE, template <typename> typename Vec>
-auto FloatingSpanLayout<SIZE, Vec>::layout(SIZE const* const gaps) -> std::vector<Move> {
-  std::vector<Move> moves;
+template <typename SIZE, template <typename> typename Alloc>
+auto FloatingSpanLayout<SIZE, Alloc>::layout(SIZE const* const gaps) -> Moves {
+  Moves moves;
   std::size_t pos = 0;
   for (std::size_t k = 0; k < spans(); ++k) {
     std::size_t const n = sizes_[k];
