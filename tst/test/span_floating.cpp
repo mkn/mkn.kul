@@ -3,6 +3,7 @@
 
 #include "mkn/kul/span/floating.hpp"
 
+#include <memory>
 #include <random>
 #include <vector>
 #include <cstddef>
@@ -206,14 +207,53 @@ TEST(FloatingSpanLayout, random_steps) {
   EXPECT_GT(slid, 0u);
 }
 
+// an allocator's steps: floating_span_ops specialised for it, here counting and the host's
+template <>
+struct mkn::kul::floating_span_ops<std::uint32_t, Counted> : FloatingSpanHostOps<> {
+  static inline std::size_t reserves = 0, layouts = 0;
+  template <typename Moves>
+  static bool reserve(FloatingSpanState<>& state, Moves& slides) {
+    ++reserves;
+    return FloatingSpanHostOps<>::reserve(state, slides);
+  }
+  template <typename Moves>
+  static void layout(FloatingSpanState<>& state, std::uint32_t const* gaps, Moves& moves) {
+    ++layouts;
+    FloatingSpanHostOps<>::layout(state, gaps, moves);
+  }
+};
+
 TEST(FloatingSpanLayout, allocator_override) {
+  using Ops = mkn::kul::floating_span_ops<std::uint32_t, Counted>;
   mkn::kul::FloatingSpanLayout<std::uint32_t, Counted> l(3);
   EXPECT_GT(Counted<std::uint32_t>::allocations, 0u);  // the per span arrays
   l.expect(1, 4);
+  decltype(l)::Moves slides;
+  EXPECT_FALSE(l.reserve(slides));
   auto const moves = l.layout();  // a Counted vector of moves
+  EXPECT_EQ(Ops::reserves, 1u);   // the steps the specialisation's
+  EXPECT_EQ(Ops::layouts, 1u);
   EXPECT_TRUE(moves.empty());
   EXPECT_EQ(l.capacity(), 4u);
   EXPECT_EQ(l.claim(1), 0u);
-  auto const v = l.view();
-  EXPECT_EQ(v.size(1), 1u);
+  EXPECT_EQ(l.view().size(1), 1u);
+}
+
+// steps given: a reserve another's work does (a kernel of the owner's): nothing here
+struct ReservedElsewhere : mkn::kul::FloatingSpanHostOps<> {
+  template <typename Moves>
+  static bool reserve(mkn::kul::FloatingSpanState<>& /*state*/, Moves& /*slides*/) {
+    return true;
+  }
+};
+
+TEST(FloatingSpanLayout, ops_given) {
+  mkn::kul::FloatingSpanLayout<std::uint32_t, std::allocator, ReservedElsewhere> l(2);
+  l.expect(0, 3);
+  decltype(l)::Moves slides;
+  EXPECT_TRUE(l.reserve(slides));  // nothing reserved: the host's would have said short
+  EXPECT_EQ(l.tail_room(0), 0u);
+  EXPECT_TRUE(l.layout().empty());  // the host's: no values to move
+  EXPECT_EQ(l.capacity(), 3u);
+  EXPECT_EQ(l.tail_room(0), 3u);
 }

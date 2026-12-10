@@ -41,7 +41,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //   claim(k), take(k, n)           arrival slots, one at a time or n together
 //   layout(gaps)                   each span moved into a new block, gaps[k] free slots after it
 //                                  plus its expected arrivals (as its tail room)
-// An empty span takes no slots. FloatingSpanView: the same over plain pointers (device copyable)
+// An empty span takes no slots. FloatingSpanView: the same over plain pointers (device copyable).
+//  Its steps (zero, reserve, layout) whole in an ops type: the host's by default
+//  (floating_span_ops), specialised per allocator or given to run elsewhere (a kernel, nothing)
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
@@ -137,10 +139,62 @@ struct FloatingSpanView {
   }
 };
 
+// what a FloatingSpanLayout's steps work on: its spans (view.capacity: the block, layout sets
+//  it) and the arrivals expected per span
+template <typename SIZE = std::uint32_t>
+struct FloatingSpanState {
+  FloatingSpanView<SIZE> view;
+  SIZE* arrivals = nullptr;
+};
+
+// a FloatingSpanLayout's steps, each whole, on the host:
+//   zero(p, n)                       n values of a per span array zeroed
+//   reserve(state, slides) -> bool   FloatingSpanLayout::reserve
+//   layout(state, gaps, moves)       FloatingSpanLayout::layout, the moves appended
+template <typename SIZE = std::uint32_t>
+struct FloatingSpanHostOps {
+  // spans a run may slide through to free a slot (each moving one value), before a layout
+  static constexpr std::size_t max_slides = 8;
+
+  static void zero(SIZE* const p, std::size_t const n) { std::fill(p, p + n, SIZE{0}); }
+
+  template <typename Moves>
+  static bool reserve(FloatingSpanState<SIZE>& state, Moves& slides);
+
+  template <typename Moves>
+  static void layout(FloatingSpanState<SIZE>& state, SIZE const* gaps, Moves& moves);
+
+ private:
+  // the next non empty span after c slid up one slot into its free slot after it, making that
+  //  free first by sliding the span after it (and so on, depth spans): a free slot after c
+  template <typename Moves>
+  static bool slide_next_(FloatingSpanView<SIZE> const& v, std::size_t const c, Moves& slides,
+                          std::size_t const depth) {
+    for (std::size_t k = c + 1; k < v.spans; ++k)
+      if (v.sizes[k]) {
+        auto& start = v.starts[k];
+        auto const n = v.sizes[k];
+        if (v.next_start(k) == std::size_t{start} + n &&
+            (depth == 1 || !slide_next_(v, k, slides, depth - 1)))
+          return false;
+        slides.push_back({start, static_cast<SIZE>(start + n), 1});
+        ++start;
+        return true;
+      }
+    return false;
+  }
+};
+
+// a FloatingSpanLayout's steps by the allocator of its arrays: the host's, unless specialised (a
+//  library with device memory: a step a kernel, or nothing where its own kernels did it)
+template <typename SIZE, template <typename> typename Alloc>
+struct floating_span_ops : FloatingSpanHostOps<SIZE> {};
+
 // Alloc: the allocator of the per span arrays (the view's pointers) and of the moves it returns,
-//  eg managed memory (mkn::gpu::ManagedAllocator): the host lays out, kernels read the view,
-//  claim slots and carry out the moves
-template <typename SIZE = std::uint32_t, template <typename> typename Alloc = std::allocator>
+//  eg managed memory (mkn::gpu::ManagedAllocator): kernels read the view, claim slots and carry
+//  out the moves. Ops: its steps (zero, reserve, layout), floating_span_ops by default
+template <typename SIZE = std::uint32_t, template <typename> typename Alloc = std::allocator,
+          typename Ops = floating_span_ops<SIZE, Alloc>>
 class FloatingSpanLayout {
  public:
   template <typename T>
@@ -148,8 +202,7 @@ class FloatingSpanLayout {
   using Move = FloatingSpanMove<SIZE>;
   using Moves = vector_t<Move>;
   using View = FloatingSpanView<SIZE>;
-  // spans a run may slide through to free a slot (each moving one value), before a layout
-  static constexpr std::size_t max_slides = 8;
+  using State = FloatingSpanState<SIZE>;
 
   FloatingSpanLayout(std::size_t const spans = 0) { resize_(spans); }
 
@@ -165,6 +218,7 @@ class FloatingSpanLayout {
   [[nodiscard]] View view() {
     return {spans(), capacity_, starts_.data(), sizes_.data(), head_.data(), tail_.data()};
   }
+  [[nodiscard]] State state() { return {view(), arrivals_.data()}; }
 
   void expect(std::size_t const k, std::size_t const n) { arrivals_[k] += static_cast<SIZE>(n); }
 
@@ -174,12 +228,21 @@ class FloatingSpanLayout {
   //  through max_slides of them): those moves appended to slides, in the order they are carried
   //  out. False: some span is short, the arrivals kept for layout() (the slides made stand: carry
   //  them out first)
-  bool reserve(Moves& slides);
+  bool reserve(Moves& slides) {
+    auto s = state();
+    return Ops::reserve(s, slides);
+  }
 
   // the spans laid out in a new block (capacity() its size after): each after the last, gaps[k]
   //  free slots after it (nullptr: none) plus its expected arrivals, those its tail room. Returns
   //  the moves of the non empty spans from the old block into the new one
-  Moves layout(SIZE const* gaps = nullptr);
+  Moves layout(SIZE const* const gaps = nullptr) {
+    Moves moves;
+    auto s = state();
+    Ops::layout(s, gaps, moves);
+    capacity_ = s.view.capacity;
+    return moves;
+  }
 
   // span k emptied (its slots free)
   void clear(std::size_t const k) { sizes_[k] = 0; }
@@ -195,89 +258,75 @@ class FloatingSpanLayout {
   void resize_(std::size_t const spans) {
     for (auto* v : {&starts_, &sizes_, &head_, &tail_, &arrivals_}) {
       v->resize(spans);
-      std::fill(v->data(), v->data() + spans, SIZE{0});
+      Ops::zero(v->data(), spans);
     }
-  }
-  // the next non empty span after c slid up one slot into its free slot after it, making that
-  //  free first by sliding the span after it (and so on, depth spans): a free slot after c
-  bool slide_next_(std::size_t const c, Moves& slides, std::size_t const depth) {
-    auto const v = view();
-    for (std::size_t k = c + 1; k < spans(); ++k)
-      if (sizes_[k]) {
-        auto& start = starts_[k];
-        auto const n = sizes_[k];
-        if (v.next_start(k) == std::size_t{start} + n &&
-            (depth == 1 || !slide_next_(k, slides, depth - 1)))
-          return false;
-        slides.push_back({start, static_cast<SIZE>(start + n), 1});
-        ++start;
-        return true;
-      }
-    return false;
   }
 
   std::size_t capacity_ = 0;
   vector_t<SIZE> starts_, sizes_, head_, tail_, arrivals_;
 };
 
-template <typename SIZE, template <typename> typename Alloc>
-bool FloatingSpanLayout<SIZE, Alloc>::reserve(Moves& slides) {
-  auto* const arrivals = arrivals_.data();
-  std::fill(head_.data(), head_.data() + spans(), SIZE{0});
-  std::fill(tail_.data(), tail_.data() + spans(), SIZE{0});
-  auto const v = view();
+template <typename SIZE>
+template <typename Moves>
+bool FloatingSpanHostOps<SIZE>::reserve(FloatingSpanState<SIZE>& state, Moves& slides) {
+  auto const& v = state.view;
+  std::size_t const spans = v.spans;
+  auto* const starts = v.starts;
+  auto* const sizes = v.sizes;
+  auto* const arrivals = state.arrivals;
+  zero(v.head, spans);
+  zero(v.tail, spans);
+  auto const short_of_room = [&]() {
+    zero(v.head, spans);
+    zero(v.tail, spans);
+    return false;
+  };
   std::size_t pos = 0;  // the end of what the spans before have taken
-  for (std::size_t c = 0; c < spans(); ++c) {
-    std::size_t const a = arrivals[c], n = sizes_[c];
+  for (std::size_t c = 0; c < spans; ++c) {
+    std::size_t const a = arrivals[c], n = sizes[c];
     if (n == 0 && a == 0) continue;
     if (n > 0) {
-      std::size_t const head = starts_[c] - pos;
-      std::size_t tail = v.next_start(c) - (std::size_t{starts_[c]} + n);
-      while (a > head + tail && slide_next_(c, slides, max_slides)) ++tail;
-      if (a > head + tail) {
-        std::fill(head_.data(), head_.data() + spans(), SIZE{0});
-        std::fill(tail_.data(), tail_.data() + spans(), SIZE{0});
-        return false;
-      }
+      std::size_t const head = starts[c] - pos;
+      std::size_t tail = v.next_start(c) - (std::size_t{starts[c]} + n);
+      while (a > head + tail && slide_next_(v, c, slides, max_slides)) ++tail;
+      if (a > head + tail) return short_of_room();
       auto const [h, t] = split_arrivals(a, head, tail);
-      head_[c] = static_cast<SIZE>(h);
-      tail_[c] = static_cast<SIZE>(t);
-      pos = std::size_t{starts_[c]} + n + t;
+      v.head[c] = static_cast<SIZE>(h);
+      v.tail[c] = static_cast<SIZE>(t);
+      pos = std::size_t{starts[c]} + n + t;
     } else {
       std::size_t room = v.next_start(c) - pos;
-      while (a > room && slide_next_(c, slides, max_slides)) ++room;
-      if (a > room) {
-        std::fill(head_.data(), head_.data() + spans(), SIZE{0});
-        std::fill(tail_.data(), tail_.data() + spans(), SIZE{0});
-        return false;
-      }
+      while (a > room && slide_next_(v, c, slides, max_slides)) ++room;
+      if (a > room) return short_of_room();
       // its old place if it still fits there, else the room's start: not the room's middle, as
       //  a run of empty spans would halve the room at each one
-      std::size_t const own = (std::max)(std::size_t{starts_[c]}, pos);
-      starts_[c] = static_cast<SIZE>(own + a <= pos + room ? own : pos);
-      tail_[c] = static_cast<SIZE>(a);
-      pos = std::size_t{starts_[c]} + a;
+      std::size_t const own = (std::max)(std::size_t{starts[c]}, pos);
+      starts[c] = static_cast<SIZE>(own + a <= pos + room ? own : pos);
+      v.tail[c] = static_cast<SIZE>(a);
+      pos = std::size_t{starts[c]} + a;
     }
   }
-  std::fill(arrivals, arrivals + spans(), SIZE{0});
+  zero(arrivals, spans);
   return true;
 }
 
-template <typename SIZE, template <typename> typename Alloc>
-auto FloatingSpanLayout<SIZE, Alloc>::layout(SIZE const* const gaps) -> Moves {
-  Moves moves;
+template <typename SIZE>
+template <typename Moves>
+void FloatingSpanHostOps<SIZE>::layout(FloatingSpanState<SIZE>& state, SIZE const* const gaps,
+                                       Moves& moves) {
+  auto& v = state.view;
+  auto* const arrivals = state.arrivals;
   std::size_t pos = 0;
-  for (std::size_t k = 0; k < spans(); ++k) {
-    std::size_t const n = sizes_[k];
-    if (n > 0) moves.push_back({starts_[k], static_cast<SIZE>(pos), static_cast<SIZE>(n)});
-    starts_[k] = static_cast<SIZE>(pos);
-    head_[k] = 0;
-    tail_[k] = arrivals_[k];
-    pos += n + arrivals_[k] + (gaps ? std::size_t{gaps[k]} : 0);
-    arrivals_[k] = 0;
+  for (std::size_t k = 0; k < v.spans; ++k) {
+    std::size_t const n = v.sizes[k];
+    if (n > 0) moves.push_back({v.starts[k], static_cast<SIZE>(pos), static_cast<SIZE>(n)});
+    v.starts[k] = static_cast<SIZE>(pos);
+    v.head[k] = 0;
+    v.tail[k] = arrivals[k];
+    pos += n + arrivals[k] + (gaps ? std::size_t{gaps[k]} : 0);
+    arrivals[k] = 0;
   }
-  capacity_ = pos;
-  return moves;
+  v.capacity = pos;
 }
 
 }  // namespace mkn::kul
