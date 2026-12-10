@@ -286,6 +286,8 @@ TEST(OperatingSystemTests, DirParseList) {
   EXPECT_EQ(Dir::PARSE_LIST(""), V{});
   EXPECT_EQ(Dir::PARSE_LIST(" \t "), V{});
   EXPECT_EQ(Dir::PARSE_LIST("a  b\tc"), L({"a", "b", "c"}));
+  EXPECT_EQ(Dir::PARSE_LIST("a\nb\r\nc\fd\ve"), L({"a", "b", "c", "d", "e"}));
+  EXPECT_EQ(Dir::PARSE_LIST("\"a\nb\""), L({"a\nb"}));
   EXPECT_EQ(Dir::PARSE_LIST("\"lib dir\" plain 'x y' \"\""), L({"lib dir", "plain", "x y"}));
   EXPECT_EQ(Dir::PARSE_LIST("lib\\ dir C:/Program\\ Files/SDK"),
             L({"lib dir", "C:/Program Files/SDK"}));

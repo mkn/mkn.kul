@@ -47,6 +47,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <algorithm>
 #include <concepts>
 #include <cstdint>
+#include <cctype>
 #include <vector>
 #include <optional>
 #include <cstdio>
@@ -526,7 +527,7 @@ inline std::vector<std::string> mkn::kul::fsys::parse_list(std::string const& s)
       cur += s[++i];
     else if (c == '"' || c == '\'')
       quote = c;
-    else if (c == ' ' || c == '\t')
+    else if (std::isspace(static_cast<unsigned char>(c)))
       push();
     else
       cur += c;
