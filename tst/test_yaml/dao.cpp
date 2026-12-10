@@ -369,3 +369,16 @@ TEST(DaoYaml, errorsNameWhere) {
   EXPECT_TRUE(has(error("name: x\nsrc: {nope: 1}"), "src.nope") ||
               has(error("name: x\nsrc: {nope: 1}"), "unexpected key nope"));
 }
+
+TEST(DaoYaml, signedInfinitiesBoolListsAndValueKeys) {
+  auto const inf = std::numeric_limits<double>::infinity();
+  for (auto const* s : {".inf", "+.inf", "+.Inf", "+.INF"})
+    EXPECT_EQ(dao::read<double>(YAML::Load(s), "x"), inf) << s;
+  EXPECT_EQ(dao::read<double>(YAML::Load("-.INF"), "x"), -inf);
+  EXPECT_EQ(dao::read<std::vector<bool>>(YAML::Load("[true, false, true]"), "x"),
+            (std::vector<bool>{true, false, true}));
+  EXPECT_THROW(dao::read<std::vector<bool>>(YAML::Load("[true, yes]"), "x"), dao::Exception);
+  EXPECT_EQ(dao::read<dao::entries<int>>(YAML::Load("a: 1"), "x").at(0).first, "a");
+  EXPECT_THROW(dao::read<dao::entries<int>>(YAML::Load("? [a, b]\n: 1"), "x"), dao::Exception);
+  EXPECT_THROW(dao::read<dao::entries<int>>(YAML::Load("? {a: b}\n: 1"), "x"), dao::Exception);
+}

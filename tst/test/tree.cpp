@@ -71,6 +71,11 @@ TEST_F(TreeTest, depthIsWritten) {
   EXPECT_EQ(walk("(.*)/(.*)/(.*)"), (V{"f b/deep/test_z.cpp"}));
 }
 
+TEST_F(TreeTest, aLeadingBackslashIsARegexNotARoot) {  // Windows' root_path() takes it for one
+  EXPECT_EQ(walk("\\w+(.cpp)"), (V{"f top.cpp"}));
+  EXPECT_EQ(walk("\\w+(.cpp)"), walk("(\\w+.cpp)"));
+}
+
 TEST_F(TreeTest, anAbsolutePatternIgnoresTheRoot) {
   auto const abs = (root / "a").generic_string() + "/(test_\\w+).cpp";
   auto const seen = walk(abs);

@@ -264,7 +264,7 @@ void mkn::kul::dao::parse(std::string const& s, T& t, std::string const& where) 
 template <std::floating_point T>
 void mkn::kul::dao::parse(std::string const& s, T& t, std::string const& where) {
   // YAML 1.2's core schema spells infinity and NaN .inf, -.inf, .nan
-  if (s == ".inf" or s == "+.inf" or s == ".Inf" or s == ".INF")
+  if (s == ".inf" or s == ".Inf" or s == ".INF" or s == "+.inf" or s == "+.Inf" or s == "+.INF")
     return void(t = std::numeric_limits<T>::infinity());
   if (s == "-.inf" or s == "-.Inf" or s == "-.INF")
     return void(t = -std::numeric_limits<T>::infinity());

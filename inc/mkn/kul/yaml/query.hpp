@@ -50,6 +50,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -71,6 +72,11 @@ struct Found {
 //  nodes: a YAML sequence or any range of nodes (e.g. a file's root and its profiles). Throws
 //  Exception for a name not in nodes and for a cycle
 template <typename Nodes>
+Generator<YAML::Node> chain(Nodes nodes, std::string const start, std::string const name_key,
+                            std::function<std::string(YAML::Node const&)> const link);
+// single pass nodes (a Generator): buffered, each link is searched from the first node
+template <typename Nodes>
+  requires(std::ranges::input_range<Nodes> and not std::ranges::forward_range<Nodes>)
 Generator<YAML::Node> chain(Nodes nodes, std::string const start, std::string const name_key,
                             std::function<std::string(YAML::Node const&)> const link);
 // link: the scalar of link_key, if any
@@ -179,9 +185,19 @@ auto mkn::kul::yaml::chain(Nodes nodes, std::string const start, std::string con
 }
 
 template <typename Nodes>
+  requires(std::ranges::input_range<Nodes> and not std::ranges::forward_range<Nodes>)
+auto mkn::kul::yaml::chain(Nodes nodes, std::string const start, std::string const name_key,
+                           std::function<std::string(YAML::Node const&)> const link)
+    -> Generator<YAML::Node> {
+  std::vector<YAML::Node> buffer;
+  for (auto const& n : nodes) buffer.push_back(n);
+  for (auto const& n : chain(std::move(buffer), start, name_key, link)) co_yield n;
+}
+
+template <typename Nodes>
 auto mkn::kul::yaml::chain(Nodes nodes, std::string const start, std::string const name_key,
                            std::string const link_key) -> Generator<YAML::Node> {
-  return chain(nodes, start, name_key, [link_key](YAML::Node const& n) {
+  return chain(std::move(nodes), start, name_key, [link_key](YAML::Node const& n) {
     return n[link_key] ? n[link_key].Scalar() : std::string{};
   });
 }
