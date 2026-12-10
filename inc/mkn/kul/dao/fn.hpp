@@ -34,6 +34,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // MKN_KUL_DAO_FN alone: a function taking a parameter set also callable with its members, the set
 //  made on the fly; without the rest of dao.hpp (strings, variants, text conversion)
 
+// what the macro expands to uses, there: exported to where it is used
+#include <type_traits>  // IWYU pragma: export
+#include <utility>      // IWYU pragma: export
+
 // fn(Dao const&) also callable as fn(args...), for templates where `{args...}` can't be deduced:
 //  Dao is a template name deduced from the braces, it cannot be parenthesised. ret: the return
 //  type with any attributes and specifiers ([[nodiscard]] int, constexpr void)
