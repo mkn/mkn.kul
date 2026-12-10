@@ -43,9 +43,30 @@ struct Block {
     std::size_t used = 0;
     for (auto const s : slots) used += s >= 0;
     EXPECT_EQ(used, l.values());
-    for (std::size_t k = 0; k < l.spans(); ++k)
+    for (std::size_t k = 0; k < l.spans(); ++k) {
       for (std::size_t i = l.start(k); i < l.start(k) + l.size(k); ++i)
         EXPECT_EQ(slots[i], static_cast<int>(k)) << i;
+      // its reservations free: no other span's values in them
+      for (std::size_t i = l.start(k) - l.head_room(k); i < l.start(k); ++i)
+        EXPECT_EQ(slots[i], -1) << i;
+      for (std::size_t i = l.start(k) + l.size(k); i < l.start(k) + l.size(k) + l.tail_room(k); ++i)
+        EXPECT_EQ(slots[i], -1) << i;
+    }
+  }
+  // a value of span k inserted (true) or none: no room
+  bool insert(Layout& l, std::size_t const k) {
+    Moves slides;
+    auto const slot = l.insert(k, slides);
+    slide(slides);
+    if (!slot) return false;
+    EXPECT_EQ(slots[*slot], -1);
+    slots[*slot] = static_cast<int>(k);
+    return true;
+  }
+  void remove(Layout& l, std::size_t const k, std::size_t const i) {
+    auto const m = l.remove(k, i);
+    if (m.count) slots[m.to] = slots[m.from];
+    slots[m.from] = -1;
   }
 };
 
@@ -161,9 +182,9 @@ void random_steps(Placement const placement) {
     }
     pending[k] -= n;
   };
-  std::size_t laid_out = 0, slid = 0, left = 0;
+  std::size_t laid_out = 0, slid = 0, left = 0, inserted = 0, refused = 0, removed = 0;
   for (std::size_t step = 0; step < 4000; ++step) {
-    switch (pick(10)) {
+    switch (pick(12)) {
       case 0: {  // a span emptied, its reservations claimed first
         auto const k = pick(spans);
         claim(k, pending[k]);
@@ -180,6 +201,20 @@ void random_steps(Placement const placement) {
       case 2: {  // reservations left from before claimed
         auto const k = pick(spans);
         claim(k, pending[k]);
+        break;
+      }
+      case 3: {  // a value in, reservations standing
+        if (b.insert(l, pick(spans)))
+          ++inserted;
+        else
+          ++refused;
+        break;
+      }
+      case 4: {  // a value out
+        auto const k = pick(spans);
+        if (l.size(k) == 0) break;
+        b.remove(l, k, l.start(k) + pick(l.size(k)));
+        ++removed;
         break;
       }
       default: {  // arrivals in a few spans, some of them claimed now
@@ -216,6 +251,9 @@ void random_steps(Placement const placement) {
   EXPECT_GT(laid_out, 0u);  // every path taken
   EXPECT_EQ(slid > 0, placement == Placement::packed);
   EXPECT_GT(left, 0u);
+  EXPECT_GT(inserted, 0u);
+  EXPECT_GT(removed, 0u);
+  EXPECT_GT(refused, 0u);
 }
 TEST(FloatingSpanLayout, random_steps) { random_steps(Placement::packed); }
 TEST(FloatingSpanLayout, random_steps_in_regions) { random_steps(Placement::regions); }
@@ -274,6 +312,14 @@ static_assert(std::is_base_of_v<mkn::kul::FloatingSpanHostOps<>,
                                 mkn::kul::floating_span_ops<std::uint32_t, CountedMemory>>);
 static_assert(!std::is_base_of_v<mkn::kul::FloatingSpanHostOps<>,
                                  mkn::kul::floating_span_ops<std::uint32_t, Inaccessible>>);
+// one value in or out on the host: local memory only (none faulted over)
+template <typename L>
+concept inserts = requires(L l, typename L::Moves slides) {
+  l.insert(0, slides);
+  l.remove(0, 0);
+};
+static_assert(inserts<Layout>);
+static_assert(!inserts<mkn::kul::FloatingSpanLayout<std::uint32_t, CountedMemory>>);
 
 TEST(FloatingSpanLayout, memory_type) {
   using L = mkn::kul::FloatingSpanLayout<std::uint32_t, CountedMemory>;
@@ -558,4 +604,82 @@ TEST(FloatingSpanLayout, fold_throws_unchanged) {
   EXPECT_EQ(l.head_room(1) + l.tail_room(1), 1u);
   EXPECT_THROW(std::ignore = l.reserve(slides), std::length_error);  // again: no double count
   EXPECT_EQ(l.state().arrivals[0], 1u);
+}
+
+TEST(FloatingSpanLayout, insert_either_side) {
+  Block b;
+  auto l = filled(b, {2, 2, 2}, {1, 0, 2});  // [0 0 _][1 1][2 2 _ _]
+  ASSERT_TRUE(b.insert(l, 0));               // its room after
+  EXPECT_EQ(l.start(0), 0u);
+  EXPECT_EQ(l.size(0), 3u);
+  ASSERT_TRUE(b.insert(l, 1));  // none: span 2 slid along (its first after its last)
+  EXPECT_EQ(l.size(1), 3u);
+  EXPECT_EQ(l.start(2), 6u);
+  ASSERT_TRUE(b.insert(l, 2));
+  EXPECT_FALSE(b.insert(l, 2));  // the block full
+  b.check(l);
+}
+
+TEST(FloatingSpanLayout, insert_slides_back) {
+  Block b;
+  auto l = filled(b, {2, 2, 2}, {1, 0, 0});  // [0 0 _][1 1][2 2]: span 2 has no room
+  ASSERT_TRUE(b.insert(l, 2));               // span 1 slid back (its last before its first)
+  EXPECT_EQ(l.start(1), 2u);
+  EXPECT_EQ(l.start(2), 4u);
+  EXPECT_EQ(l.size(2), 3u);
+  b.check(l);
+}
+
+TEST(FloatingSpanLayout, insert_keeps_reservations) {
+  Block b;
+  auto l = filled(b, {2, 2}, {1, 1});  // [0 0 _][1 1 _]
+  l.expect(0, 1);
+  Moves slides;
+  ASSERT_TRUE(l.reserve(slides));
+  ASSERT_EQ(l.tail_room(0), 1u);  // span 0's free slot reserved
+  ASSERT_TRUE(b.insert(l, 0));    // span 1 slid along for it
+  EXPECT_EQ(l.tail_room(0), 1u);
+  b.slots[l.claim(0)] = 0;
+  EXPECT_EQ(l.size(0), 4u);
+  b.check(l);
+}
+
+TEST(FloatingSpanLayout, insert_empty_span) {
+  Block b;
+  auto l = filled(b, {2, 0, 2}, {0, 4, 0});  // [0 0][_ _ _ _][2 2]
+  ASSERT_TRUE(b.insert(l, 1));               // its old place, free
+  EXPECT_EQ(l.start(1), 2u);
+  for (std::size_t i = l.start(1); i < l.start(1) + l.size(1); ++i) b.slots[i] = -1;
+  l.clear(1);
+  ASSERT_TRUE(b.insert(l, 0));  // span 0 into span 1's old place
+  ASSERT_TRUE(b.insert(l, 1));  // the room's middle: [3, 6)
+  EXPECT_EQ(l.start(1), 4u);
+  b.check(l);
+}
+
+TEST(FloatingSpanLayout, insert_in_regions) {
+  Block b;
+  auto l = filled(b, {2, 2}, {0, 2}, Placement::regions);  // regions [0, 2) [2, 6)
+  EXPECT_FALSE(b.insert(l, 0));                            // its region full, nothing slid
+  ASSERT_TRUE(b.insert(l, 1));
+  ASSERT_TRUE(b.insert(l, 1));
+  EXPECT_FALSE(b.insert(l, 1));
+  EXPECT_EQ(l.region(1), l.start(1));
+  b.check(l);
+}
+
+TEST(FloatingSpanLayout, remove_from_either_end) {
+  Block b;
+  auto l = filled(b, {3, 3}, {2, 0});  // [0 0 0 _ _][1 1 1]
+  b.remove(l, 0, 0);  // more room after than before: it shrinks at its start, slot 0 its first
+  EXPECT_EQ(l.start(0), 1u);
+  EXPECT_EQ(l.size(0), 2u);
+  b.remove(l, 1, 7);  // none after, two before: it shrinks at its end, slot 7 its last
+  EXPECT_EQ(l.start(1), 5u);
+  EXPECT_EQ(l.size(1), 2u);
+  EXPECT_EQ(l.remove(1, 5), (Move{6, 5, 1}));  // its last into the hole
+  b.slots[5] = b.slots[6];
+  b.slots[6] = -1;
+  EXPECT_EQ(l.size(1), 1u);
+  b.check(l);
 }
