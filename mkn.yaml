@@ -3,7 +3,7 @@
 name: mkn.kul
 # the next release: master merged into latest (a merge commit) is tagged and published as this,
 #  the first change after a release bumps it
-version: 0.3.1
+version: 0.3.2
 property:
   # dependency versions, only here: latest (master and latest the same), pinned to release tags by
   #  release.yml; CI on master builds master's: -P "$MKN_VERSIONS" (.github/workflows)
