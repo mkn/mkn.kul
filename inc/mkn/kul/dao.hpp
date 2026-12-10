@@ -394,24 +394,17 @@ void mkn::kul::dao::detail::settle(A const& from, B& to, auto const& resolve) {
 }
 
 // fn(Dao const&) also callable as fn(args...), for templates where `{args...}` can't be deduced:
-//  Dao is a template name deduced from the braces, it cannot be parenthesised
+//  Dao is a template name deduced from the braces, it cannot be parenthesised. ret: the return
+//  type with any attributes and specifiers ([[nodiscard]] int, constexpr void)
 // NOLINTBEGIN(bugprone-macro-parentheses)
-#define MKN_KUL_DAO_FN_IMPL_(attr, spec, fn, Dao, check)                                         \
-  attr spec auto fn(auto&& first, auto&&... args)                                                \
+#define MKN_KUL_DAO_FN(ret, fn, Dao)                                                             \
+  ret fn(auto&& first, auto&&... args)                                                           \
     requires(not std::is_same_v<std::decay_t<decltype(first)>,                                   \
                                 decltype(Dao{std::forward<decltype(first)>(first),               \
                                              std::forward<decltype(args)>(args)...})>)           \
   {                                                                                              \
-    using Result_t [[maybe_unused]] = decltype(fn(                                               \
-        Dao{std::forward<decltype(first)>(first), std::forward<decltype(args)>(args)...}));      \
-    static_assert(check, #fn                                                                     \
-                  ": MKN_KUL_DAO_RET_FN for a function returning void, use "                     \
-                  "MKN_KUL_DAO_FN");                                                             \
     return fn(Dao{std::forward<decltype(first)>(first), std::forward<decltype(args)>(args)...}); \
   }
-#define MKN_KUL_DAO_FN(spec, fn, Dao) MKN_KUL_DAO_FN_IMPL_(, spec, fn, Dao, true)
-#define MKN_KUL_DAO_RET_FN(spec, fn, Dao) \
-  MKN_KUL_DAO_FN_IMPL_([[nodiscard]], spec, fn, Dao, not std::is_void_v<Result_t>)
 // NOLINTEND(bugprone-macro-parentheses)
 
 #endif  // MKN_KUL_DAO_HPP_

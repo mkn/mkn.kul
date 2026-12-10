@@ -207,7 +207,7 @@ void spread_by_weight(WeightedSpread<SIZE> const& spread) {
     given = upto;
   }
 }
-MKN_KUL_DAO_FN(, spread_by_weight, WeightedSpread)
+MKN_KUL_DAO_FN(void, spread_by_weight, WeightedSpread)
 
 // moves carried out over a column (its values contiguous: std::data): slides within it, in order
 //  (a slide's source and destination may overlap)

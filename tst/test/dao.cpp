@@ -108,7 +108,7 @@ struct Cut {
   int at = 0, size = 1;
 };
 int cut_end(Cut const& c) { return c.at + c.size; }
-MKN_KUL_DAO_RET_FN(, cut_end, Cut)
+MKN_KUL_DAO_FN([[nodiscard]] int, cut_end, Cut)
 }  // namespace
 
 TEST(Dao, positionalOverload) {
