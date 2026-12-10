@@ -101,7 +101,7 @@ struct Ref {
   }
 
   template <std::size_t k>
-  MKN_KUL_FN_SIG_ALL constexpr decltype(auto) get() const {
+  MKN_KUL_FN_SIG_ALL_RET constexpr decltype(auto) get() const {
     return std::get<k>(refs);
   }
 
@@ -138,13 +138,13 @@ struct TupleMapping {
              !(std::same_as<Os, Its> && ...))
   MKN_KUL_FN_SIG_ALL constexpr TupleMapping(TupleMapping<Os...> const& that) : its{that.its} {}
 
-  MKN_KUL_FN_SIG_ALL constexpr reference at(std::ptrdiff_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET constexpr reference at(std::ptrdiff_t const i) const {
     return std::apply([&](auto const&... it) { return reference{it[i]...}; }, its);
   }
-  MKN_KUL_FN_SIG_ALL constexpr value_type value(std::ptrdiff_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET constexpr value_type value(std::ptrdiff_t const i) const {
     return std::apply([&](auto const&... it) { return value_type{std::move(it[i])...}; }, its);
   }
-  MKN_KUL_FN_SIG_ALL constexpr auto position(std::ptrdiff_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET constexpr auto position(std::ptrdiff_t const i) const {
     return std::get<0>(its) + i;
   }
 };
@@ -161,6 +161,7 @@ MKN_KUL_FN_SIG_ALL constexpr auto make_zip_iterator(Its... its) {
 
 }  // namespace mkn::kul::zip
 
+// NOLINTBEGIN(bugprone-std-namespace-modification): the standard permits these for user types
 // a Ref is tuple-like (structured bindings); its common reference with its values (asked of a
 //  proxy reference by std::ranges' concepts) the values
 template <typename... Ts>
@@ -180,5 +181,6 @@ template <typename... Ts, typename... Us, template <class> class TQ, template <c
 struct std::basic_common_reference<std::tuple<Us...>, mkn::kul::zip::Ref<Ts...>, TQ, UQ> {
   using type = typename mkn::kul::zip::Ref<Ts...>::value_type;
 };
+// NOLINTEND(bugprone-std-namespace-modification)
 
 #endif /* MKN_KUL_ZIP_TUPLE_HPP_ */

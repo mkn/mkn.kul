@@ -226,7 +226,7 @@ struct Row : D<S> {
 
  private:
   // fields() of a const Row: its references are the same, only the ColumnArrays are const
-  MKN_KUL_FN_SIG_ALL constexpr D<S>& base_() const {
+  MKN_KUL_FN_SIG_ALL_RET constexpr D<S>& base_() const {
     return const_cast<D<S>&>(static_cast<D<S> const&>(*this));
   }
 };
@@ -252,16 +252,16 @@ struct ColumnMapper {
           return columns_type{to_const_(std::get<decltype(ics)::value>(that.columns))...};
         })} {}
 
-  MKN_KUL_FN_SIG_ALL constexpr reference at(std::ptrdiff_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET constexpr reference at(std::ptrdiff_t const i) const {
     return for_N_fold<fields>([&](auto... ics) {
       return reference{D<S>{detail::column_t<D, S, decltype(ics)::value>::at(
           std::get<decltype(ics)::value>(columns), i)...}};
     });
   }
-  MKN_KUL_FN_SIG_ALL constexpr value_type value(std::ptrdiff_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET constexpr value_type value(std::ptrdiff_t const i) const {
     return static_cast<value_type>(at(i));
   }
-  MKN_KUL_FN_SIG_ALL constexpr auto position(std::ptrdiff_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET constexpr auto position(std::ptrdiff_t const i) const {
     return detail::column_t<D, S, 0>::first(std::get<0>(columns)) + i;
   }
 
@@ -284,6 +284,7 @@ MKN_KUL_FN_SIG_ALL constexpr auto rows(typename ColumnMapper<D, S>::columns_type
 
 }  // namespace mkn::kul::dao
 
+// NOLINTBEGIN(bugprone-std-namespace-modification): the standard permits these for user types
 // a Row's common reference with its values (asked of a proxy reference by std::ranges' concepts):
 //  the values
 template <template <mkn::kul::dao::Spec> class D, mkn::kul::dao::Spec S, template <class> class TQ,
@@ -296,5 +297,6 @@ template <template <mkn::kul::dao::Spec> class D, mkn::kul::dao::Spec S, templat
 struct std::basic_common_reference<D<mkn::kul::dao::val>, mkn::kul::dao::Row<D, S>, TQ, UQ> {
   using type = D<mkn::kul::dao::val>;
 };
+// NOLINTEND(bugprone-std-namespace-modification)
 
 #endif /* MKN_KUL_DAO_COLUMNS_HPP_ */
