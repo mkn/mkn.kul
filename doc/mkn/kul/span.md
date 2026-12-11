@@ -24,7 +24,7 @@ code when mkn.gpu defines that.
 updated atomically on a device (`size_address()`) is one of those.
 
 ```cpp
-template <typename T, typename Size_t = size_t>
+template <typename T, typename Size_t = std::size_t>
 class Span {
 public:
   using value_type = std::decay_t<T>;
@@ -67,7 +67,7 @@ Non-owning view of spans anywhere in memory (separate allocations, or one buffer
 a pointer and a size.
 
 ```cpp
-template <typename T, typename Size_t = size_t>
+template <typename T, typename Size_t = std::size_t>
 class SpanSet {
 public:
   using value_type = T;
@@ -91,12 +91,12 @@ public:
 
 ```cpp
 // a Span over owner's values, owner kept alive by the shared_ptr
-template <typename T, typename Size_t = size_t, typename Owner>
+template <typename T, typename Size_t = std::size_t, typename Owner>
 std::shared_ptr<Span<T, Size_t>> owned_span(Owner owner);
 
 // spans of sizes in turn over owner's values, owner kept alive by the shared_ptr; throws
 //  std::out_of_range if the sizes exceed the owner
-template <typename T, typename Size_t = size_t, typename Owner>
+template <typename T, typename Size_t = std::size_t, typename Owner>
 std::shared_ptr<SpanSet<T, Size_t>> owned_span_set(Owner owner, std::vector<Size_t> const& sizes);
 ```
 
@@ -117,7 +117,7 @@ patches, then tiles). The layout holds the structure, no memory: each leaf at an
 `NestedSpanSet` views a block through a layout; one layout serves any block (`over`).
 
 ```cpp
-template <std::size_t depth, typename Size_t = size_t>
+template <std::size_t depth, typename Size_t = std::size_t>
 class NestedSpanLayout {
 public:
   // fanout[l][i]: node i of level l's children (level l + 1); leaves: each leaf's size.
@@ -132,7 +132,7 @@ public:
   Size_t size() const;                                // the last leaf's end
 };
 
-template <typename T, std::size_t depth, typename Size_t = size_t>
+template <typename T, std::size_t depth, typename Size_t = std::size_t>
 class NestedSpanSet {
 public:
   NestedSpanSet(T* base, std::shared_ptr<NestedSpanLayout<depth, Size_t> const> layout);
@@ -145,7 +145,7 @@ public:
 };
 
 // owning: throws std::out_of_range if the layout exceeds the owner
-template <typename T, std::size_t depth, typename Size_t = size_t, typename Owner>
+template <typename T, std::size_t depth, typename Size_t = std::size_t, typename Owner>
 std::shared_ptr<NestedSpanSet<T, depth, Size_t>> owned_nested_span_set(
     Owner owner, std::shared_ptr<NestedSpanLayout<depth, Size_t> const> layout);
 ```
@@ -159,6 +159,6 @@ bool overlap(Span<T0, S0> const& a, Span<T1, S1> const& b);
 ```
 
 ```cpp
-template <typename Container, typename Size_t = size_t>
+template <typename Container, typename Size_t = std::size_t>
 auto to_span(Container& c);   // Span<element of c.data(), Size_t>: const kept
 ```

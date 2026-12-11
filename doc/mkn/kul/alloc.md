@@ -5,7 +5,7 @@
 ## Free functions
 
 ```cpp
-void* aligned_alloc(size_t size, size_t alignment);
+void* aligned_alloc(std::size_t size, std::size_t alignment);
 void  aligned_free (void* p);
 ```
 
@@ -19,8 +19,8 @@ Standard-conforming allocator; base for the other variants.
 template <typename T>
 class Allocator {
 public:
-  T*   allocate  (size_t n);
-  void deallocate(T* p, size_t n);
+  T*   allocate  (std::size_t n);
+  void deallocate(T* p, std::size_t n);
 };
 ```
 
