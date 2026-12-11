@@ -72,6 +72,12 @@ public:
   static std::vector<std::string> LINES(std::string const& s);
   static void                     LINES(std::string const& s, std::vector<std::string>& v);
 
+  // Words as written in a settings or project file: whitespace separates, "..." / '...' group
+  // (literal inside), "\ " outside quotes is a space, any other backslash kept (C:\SDK\lib, a
+  // regex's \.). Throws StringException on an unclosed quote. Paths: Dir/File::PARSE_LIST (these,
+  // with the platform's separators); command lines: cli::asArgs (a backslash escapes)
+  static std::vector<std::string> WORDS(std::string const& s) KTHROW(StringException);
+
   // Type conversion (throw StringException on failure)
   static bool     BOOL  (std::string s);
   static uint16_t UINT16(std::string const& str) KTHROW(StringException);

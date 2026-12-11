@@ -215,6 +215,39 @@ class String {
       v.push_back(s);
   }
 
+  // the words of a value as written (a settings or project file's): whitespace separates,
+  //  "..." / '...' group (literal inside, the quotes dropped), "\ " outside quotes is a space, any
+  //  other backslash kept (C:\SDK\lib, a regex's \.). Not cli::asArgs, for command lines, where a
+  //  backslash escapes
+  static std::vector<std::string> WORDS(std::string const& s) KTHROW(StringException) {
+    std::vector<std::string> out;
+    std::string cur;
+    char quote = 0;
+    auto const push = [&]() {
+      if (cur.size()) out.push_back(cur);
+      cur.clear();
+    };
+    for (std::size_t i = 0; i < s.size(); ++i) {
+      char const c = s[i];
+      if (quote) {
+        if (c == quote)
+          quote = 0;
+        else
+          cur += c;
+      } else if (c == '\\' && i + 1 < s.size() && s[i + 1] == ' ')
+        cur += s[++i];
+      else if (c == '"' || c == '\'')
+        quote = c;
+      else if (std::isspace(static_cast<unsigned char>(c)))
+        push();
+      else
+        cur += c;
+    }
+    if (quote) KEXCEPT(StringException, "Unclosed quote in: " + s);
+    push();
+    return out;
+  }
+
   static bool BOOL(std::string s) {
     TRIM(s);
     std::vector<std::string> const& pos{"yes", "y", "true", "1"};

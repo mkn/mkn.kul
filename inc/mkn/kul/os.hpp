@@ -47,7 +47,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <algorithm>
 #include <concepts>
 #include <cstdint>
-#include <cctype>
 #include <vector>
 #include <optional>
 #include <cstdio>
@@ -162,10 +161,8 @@ MKN_KUL_FN_SIG_RET inline std::string local_separators(std::string s);
 // local_separators
 MKN_KUL_FN_SIG_RET inline std::string locl(std::string s) { return local_separators(std::move(s)); }
 
-// the paths a line lists, as written (a settings file's or project file's value), each with
-//  local_separators: whitespace separates, "..." / '...' group (literal inside), "\ " outside
-//  quotes is a space, any other backslash is a separator (C:\SDK\lib). Not cli::asArgs: that is
-//  for command lines, where a backslash escapes
+// the paths a line lists, as written (a settings file's or project file's value): String::WORDS,
+//  each with local_separators (a backslash a separator: C:\SDK\lib)
 MKN_KUL_FN_SIG_RET inline std::vector<std::string> parse_list(std::string const& s)
     KTHROW(Exception);
 
@@ -508,30 +505,12 @@ inline std::string mkn::kul::Dir::REAL(std::string const& s) KTHROW(fsys::Except
 
 inline std::vector<std::string> mkn::kul::fsys::parse_list(std::string const& s) KTHROW(Exception) {
   std::vector<std::string> out;
-  std::string cur;
-  char quote = 0;
-  auto const push = [&]() {
-    if (cur.size()) out.push_back(local_separators(cur));
-    cur.clear();
-  };
-  for (std::size_t i = 0; i < s.size(); ++i) {
-    char const c = s[i];
-    if (quote) {
-      if (c == quote)
-        quote = 0;
-      else
-        cur += c;
-    } else if (c == '\\' && i + 1 < s.size() && s[i + 1] == ' ')
-      cur += s[++i];
-    else if (c == '"' || c == '\'')
-      quote = c;
-    else if (std::isspace(static_cast<unsigned char>(c)))
-      push();
-    else
-      cur += c;
+  try {
+    out = String::WORDS(s);
+  } catch (StringException const& e) {
+    KEXCEPT(Exception, e.what());
   }
-  if (quote) KEXCEPT(Exception, "Unclosed quote in: " + s);
-  push();
+  for (auto& w : out) w = local_separators(std::move(w));
   return out;
 }
 

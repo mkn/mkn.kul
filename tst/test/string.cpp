@@ -33,6 +33,22 @@ TEST(StringOperations, SplitByEscapedChar) {
   EXPECT_EQ(" dash", v[2]);
 }
 
+TEST(StringOperations, Words) {  // as written: nothing converted
+  using mkn::kul::String;
+  using V = std::vector<std::string>;
+  EXPECT_EQ(String::WORDS(""), V{});
+  EXPECT_EQ(String::WORDS(" \t\n "), V{});
+  EXPECT_EQ(String::WORDS("a  b\tc\r\nd"), (V{"a", "b", "c", "d"}));
+  EXPECT_EQ(String::WORDS("\"lib dir\" plain 'x y' \"\""), (V{"lib dir", "plain", "x y"}));
+  EXPECT_EQ(String::WORDS("lib\\ dir"), V{"lib dir"});
+  EXPECT_EQ(String::WORDS("C:\\SDK\\lib src/(.*)\\.cpp"), (V{"C:\\SDK\\lib", "src/(.*)\\.cpp"}));
+  EXPECT_EQ(String::WORDS("mkn.kul{master}&./a/b https://github.com/mkn/mkn.kul"),
+            (V{"mkn.kul{master}&./a/b", "https://github.com/mkn/mkn.kul"}));
+  EXPECT_EQ(String::WORDS("'a\\ b' \"c\\\\d\""), (V{"a\\ b", "c\\\\d"}));  // literal in quotes
+  EXPECT_EQ(String::WORDS("pre\"mid dle\"post"), V{"premid dlepost"});
+  EXPECT_THROW(String::WORDS("'open"), mkn::kul::StringException);
+}
+
 TEST(StringOperations, Trim) {
   auto const trim = [](auto fn, std::string s) {
     fn(s);
