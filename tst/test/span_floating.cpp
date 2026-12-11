@@ -722,3 +722,25 @@ TEST(FloatingSpanLayout, adopt) {
                std::length_error);
   EXPECT_EQ(l.capacity(), 0u);
 }
+
+TEST(FloatingSpanLayout, insert_adopted_in_regions) {  // no regions laid: the room the view has
+  for (std::size_t const capacity : {1u, 2u}) {
+    Layout l(1, {}, Placement::regions);
+    auto const v = l.view();
+    v.starts[0] = 0, v.sizes[0] = 1;
+    l.adopt(capacity);
+    Moves slides;
+    auto const slot = l.insert(0, slides);
+    EXPECT_TRUE(slides.empty());
+    if (capacity == 1) {  // full
+      EXPECT_FALSE(slot);
+      EXPECT_EQ(l.size(0), 1u);
+      continue;
+    }
+    ASSERT_TRUE(slot);
+    EXPECT_EQ(*slot, 1u);
+    EXPECT_EQ(l.size(0), 2u);
+    EXPECT_EQ(l.remove(0, 0), (Move{1, 0, 1}));  // its last into the hole
+    EXPECT_EQ(l.size(0), 1u);
+  }
+}

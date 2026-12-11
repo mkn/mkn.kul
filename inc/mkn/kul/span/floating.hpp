@@ -591,10 +591,10 @@ class FloatingSpanLayout {
   }
 
  private:
-  // the room span k is in: its region, or (packed) from the spans holding slots before it to
-  //  those after
+  // the room span k is in: its region once laid, else (packed, or regions not laid: adopted,
+  //  resized) from the spans holding slots before it to those after
   std::array<std::size_t, 2> room_(std::size_t const k) {
-    if (placement_ == Placement::regions) return {regions_[k], regions_[k + 1]};
+    if (placement_ == Placement::regions && regions_laid_) return {regions_[k], regions_[k + 1]};
     auto const v = view();
     return {detail::floating_lower(v, k), detail::floating_upper(v, k)};
   }
