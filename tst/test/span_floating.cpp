@@ -717,8 +717,8 @@ TEST(FloatingSpanLayout, adopt) {
     EXPECT_EQ(l.size(2), 3u);
     b.check(l);
   }
-  Layout l(1);
-  EXPECT_THROW(l.adopt(std::size_t{(std::numeric_limits<std::uint32_t>::max)()} + 1),
+  mkn::kul::FloatingSpanLayout<std::uint8_t> l(1);  // past Size_t whatever std::size_t's width
+  EXPECT_THROW(l.adopt(std::size_t{(std::numeric_limits<std::uint8_t>::max)()} + 1),
                std::length_error);
   EXPECT_EQ(l.capacity(), 0u);
 }
