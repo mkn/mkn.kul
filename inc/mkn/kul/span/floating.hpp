@@ -40,6 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //                                  one slot along (a move) to make room, else false: lay out
 //   claim(k), take(k, n)           arrival slots, one at a time or n together
 //   insert(k, slides), remove(k, i) one value in or out of span k, outside a reserve
+//   adopt(capacity)                a block its owner laid out: the view as written (a kernel's)
 //   layout(gaps)                   each span moved into a new block, gaps[k] free slots after it
 //                                  plus its expected arrivals (as its tail room)
 // Placed packed (as above) or in regions: a layout gives each span a region (its values, its
@@ -425,6 +426,9 @@ class FloatingSpanLayout {
   [[nodiscard]] std::size_t capacity() const { return capacity_; }
   [[nodiscard]] std::size_t start(std::size_t const k) const { return starts_[k]; }
   [[nodiscard]] std::size_t size(std::size_t const k) const { return sizes_[k]; }
+  // every span's start, size: read only (a copy of the view for readers of a const layout)
+  [[nodiscard]] Size_t const* starts() const { return starts_.data(); }
+  [[nodiscard]] Size_t const* sizes() const { return sizes_.data(); }
   [[nodiscard]] std::size_t values() const {
     std::size_t n = 0;
     for (std::size_t k = 0; k < spans(); ++k) n += sizes_[k];
@@ -504,6 +508,19 @@ class FloatingSpanLayout {
 
   // span k emptied (its slots free)
   void clear(std::size_t const k) { sizes_[k] = 0; }
+
+  // a block of capacity slots laid out by the layout's owner (values already in place, nothing
+  //  moved): the view as written (each span's start, size, head and tail room: in order, within
+  //  capacity, none reserved where zero), nothing expected; placed in regions, none laid (the next
+  //  reserve is short: layout() lays them). Throws std::length_error past what Size_t holds,
+  //  unchanged
+  void adopt(std::size_t const capacity) {
+    if (capacity > std::size_t{(std::numeric_limits<Size_t>::max)()})
+      throw std::length_error("FloatingSpanLayout::adopt: the block past Size_t");
+    ops_.zero(arrivals_.data(), spans());
+    capacity_ = capacity;
+    expected_ = regions_laid_ = false;
+  }
   // span k's reserved slots taken, one at a time (claim) or n together (take)
   std::size_t claim(std::size_t const k) { return view().claim(k); }
   FloatingSpanTaken<Size_t> take(std::size_t const k, std::size_t const n) {
@@ -574,10 +591,10 @@ class FloatingSpanLayout {
   }
 
  private:
-  // the room span k is in: its region, or (packed) from the spans holding slots before it to
-  //  those after
+  // the room span k is in: its region once laid, else (packed, or regions not laid: adopted,
+  //  resized) from the spans holding slots before it to those after
   std::array<std::size_t, 2> room_(std::size_t const k) {
-    if (placement_ == Placement::regions) return {regions_[k], regions_[k + 1]};
+    if (placement_ == Placement::regions && regions_laid_) return {regions_[k], regions_[k + 1]};
     auto const v = view();
     return {detail::floating_lower(v, k), detail::floating_upper(v, k)};
   }
