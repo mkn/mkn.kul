@@ -42,11 +42,11 @@ void mult_incr(uint64_t const n, K const alpha, Y const* x, T* y) {
   }
 }
 template <typename T, typename K>
-void scale(Size_t const n, K const alpha, T* x) {
+void scale(strong::Size_t const n, K const alpha, T* x) {
   for (uint64_t i = 0; i < n; ++i) x[i] *= alpha;
 }
 template <typename T, typename K = T>
-void scale(Size_t const n, T const alpha, std::atomic<T>* x) {
+void scale(strong::Size_t const n, T const alpha, std::atomic<T>* x) {
   for (uint64_t i = 0; i < n; ++i) {
     K x_i = x[i].load();
     x_i *= alpha;
@@ -54,13 +54,13 @@ void scale(Size_t const n, T const alpha, std::atomic<T>* x) {
   }
 }
 template <typename T, typename K>
-T dot(Size_t const n, T const* x, K const* y) {
+T dot(strong::Size_t const n, T const* x, K const* y) {
   T result{0};
   for (uint64_t i = 0; i < n; ++i) result += x[i] * y[i];
   return result;
 }
 template <typename T, typename K = T>
-T dot(Size_t const n, T const* x, std::atomic<T> const* y) {
+T dot(strong::Size_t const n, T const* x, std::atomic<T> const* y) {
   K result{0};
   for (uint64_t i = 0; i < n; ++i) result += x[i] * y[i].load();
   return result;
@@ -68,7 +68,7 @@ T dot(Size_t const n, T const* x, std::atomic<T> const* y) {
 }  // namespace detail
 
 template <typename T, typename K>
-T dot(Size_t const n, T const* x, K const* y)
+T dot(strong::Size_t const n, T const* x, K const* y)
   requires((!std::is_same_v<T, double> && !std::is_same_v<T, float>) &&
            std::is_same_v<T, std::atomic<K>>)
 {
@@ -76,7 +76,7 @@ T dot(Size_t const n, T const* x, K const* y)
 }
 
 template <typename T, typename K>
-K dot(Size_t const n, K const* x, T const* y)
+K dot(strong::Size_t const n, K const* x, T const* y)
   requires((!std::is_same_v<T, double> && !std::is_same_v<T, float>) &&
            std::is_same_v<T, std::atomic<K>>)
 {
@@ -84,7 +84,7 @@ K dot(Size_t const n, K const* x, T const* y)
 }
 
 template <typename T, typename K>
-T dot(Size_t const n, T const* x, K const* y)
+T dot(strong::Size_t const n, T const* x, K const* y)
   requires((!std::is_same_v<T, double> && !std::is_same_v<T, float>) &&
            !std::is_same_v<T, std::atomic<K>>)
 {
@@ -137,26 +137,26 @@ void mult_incr(uint64_t const n, K const alpha, Y const* x, T* y)
 }
 
 template <typename T, typename K>
-void set(Size_t const n, K const alpha, T* x)
+void set(strong::Size_t const n, K const alpha, T* x)
   requires(std::is_same_v<T, std::atomic<K>>)
 {
   for (uint64_t i = 0; i < n; ++i) x[i].store(alpha);
 }
 
 template <typename T, typename K>
-void set(Size_t const n, K const alpha, T* x)
+void set(strong::Size_t const n, K const alpha, T* x)
   requires(!std::is_same_v<T, std::atomic<K>>)
 {
   for (uint64_t i = 0; i < n; ++i) x[i] = alpha;
 }
 
 template <typename T, typename K>
-K sum(Size_t const n, T const* x) {
+K sum(strong::Size_t const n, T const* x) {
   return std::accumulate(x, x + n, K{0});
 }
 
 template <typename T, typename K>
-void scale(Size_t const n, K const alpha, T* x)
+void scale(strong::Size_t const n, K const alpha, T* x)
   requires(!(std::is_same_v<T, double> || std::is_same_v<T, float>) &&
            std::is_same_v<T, std::atomic<K>>)
 {
@@ -168,7 +168,7 @@ void scale(Size_t const n, K const alpha, T* x)
 }
 
 template <typename T, typename K>
-void scale(Size_t const n, K const alpha, T* x)
+void scale(strong::Size_t const n, K const alpha, T* x)
   requires(!(std::is_same_v<T, double> || std::is_same_v<T, float>) &&
            !std::is_same_v<T, std::atomic<K>>)
 {
@@ -177,8 +177,8 @@ void scale(Size_t const n, K const alpha, T* x)
 }
 
 template <typename T, typename K>
-void dot_matrix_vector_incr(Size_t const m, Size_t const n, K const alpha, T const* a,
-                             T const* x, T const beta, T* y)
+void dot_matrix_vector_incr(strong::Size_t const m, strong::Size_t const n, K const alpha,
+                            T const* a, T const* x, T const beta, T* y)
   requires(std::is_same_v<T, std::atomic<K>>)
 {
   for (size_t i = 0; i < m; ++i) {
@@ -189,8 +189,8 @@ void dot_matrix_vector_incr(Size_t const m, Size_t const n, K const alpha, T con
 }
 
 template <typename T, typename K>
-void dot_matrix_vector_incr(Size_t const m, Size_t const n, K const alpha, T const* a,
-                             T const* x, T const beta, T* y)
+void dot_matrix_vector_incr(strong::Size_t const m, strong::Size_t const n, K const alpha,
+                            T const* a, T const* x, T const beta, T* y)
   requires(!std::is_same_v<T, std::atomic<K>>)
 {
   for (size_t i = 0; i < m; ++i) {
@@ -200,8 +200,8 @@ void dot_matrix_vector_incr(Size_t const m, Size_t const n, K const alpha, T con
 }
 
 template <typename T, typename K>
-void dot_matrix_vector(Size_t const m, Size_t const n, K const alpha, T const* a, T const* x,
-                        T* y)
+void dot_matrix_vector(strong::Size_t const m, strong::Size_t const n, K const alpha, T const* a,
+                       T const* x, T* y)
   requires(std::is_same_v<T, std::atomic<K>>)
 {
   for (size_t i = 0; i < m; ++i) {
@@ -212,8 +212,8 @@ void dot_matrix_vector(Size_t const m, Size_t const n, K const alpha, T const* a
 }
 
 template <typename T, typename K>
-void dot_matrix_vector(Size_t const m, Size_t const n, K const alpha, T const* a, T const* x,
-                        T* y)
+void dot_matrix_vector(strong::Size_t const m, strong::Size_t const n, K const alpha, T const* a,
+                       T const* x, T* y)
   requires(!std::is_same_v<T, std::atomic<K>>)
 {
   for (size_t i = 0; i < m; ++i) {

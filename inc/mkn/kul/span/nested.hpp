@@ -51,21 +51,21 @@ namespace mkn::kul {
 // a tree of spans over one block, depth levels, the leaves the last: each leaf at an offset aligned
 //  to align values, after the previous; a node the span from its first leaf's start to its last's
 //  end. The layout alone, no memory: NestedSpanSet views memory through it, one layout any block
-template <std::size_t depth, typename SIZE = size_t>
+template <std::size_t depth, typename Size_t = size_t>
 class NestedSpanLayout {
   static_assert(depth >= 1, "NestedSpanLayout: at least the leaves");
 
  public:
   // fanout[l][i]: the number of children (level l + 1) of node i of level l, in order; leaves:
   //  each leaf's size
-  NestedSpanLayout(std::array<std::vector<SIZE>, depth - 1> const& fanout,
-                   std::vector<SIZE> const& leaves, SIZE const align = 1)
+  NestedSpanLayout(std::array<std::vector<Size_t>, depth - 1> const& fanout,
+                   std::vector<Size_t> const& leaves, Size_t const align = 1)
       : m_leaf_offsets(leaves.size()), m_leaf_sizes{leaves} {
     if (align == 0) throw std::invalid_argument("NestedSpanLayout: align 0");
-    // in std::size_t, each offset and the last leaf's end within SIZE: no layout wraps
-    auto const limit = static_cast<std::size_t>((std::numeric_limits<SIZE>::max)());
+    // in std::size_t, each offset and the last leaf's end within Size_t: no layout wraps
+    auto const limit = static_cast<std::size_t>((std::numeric_limits<Size_t>::max)());
     auto const overflow = [] {
-      throw std::overflow_error("NestedSpanLayout: offsets past SIZE's values");
+      throw std::overflow_error("NestedSpanLayout: offsets past Size_t's values");
     };
     std::size_t const a = static_cast<std::size_t>(align);
     std::size_t at = 0, end = 0;
@@ -77,10 +77,10 @@ class NestedSpanLayout {
       }
       auto const n = static_cast<std::size_t>(leaves[i]);
       if (n > limit - at) overflow();
-      m_leaf_offsets[i] = static_cast<SIZE>(at);
+      m_leaf_offsets[i] = static_cast<Size_t>(at);
       end = at + n;
     }
-    m_size = static_cast<SIZE>(end);
+    m_size = static_cast<Size_t>(end);
 
     // bottom up: a node's children's range, then its leaves' range
     std::vector<std::size_t> below(leaves.size() + 1);  // the level below's leaf ranges
@@ -116,32 +116,32 @@ class NestedSpanLayout {
   }
 
   // node i of level l: its offset in the block and its values (empty: where its leaves would be)
-  MKN_KUL_FN_SIG_ALL_RET SIZE offset(std::size_t const l, std::size_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET Size_t offset(std::size_t const l, std::size_t const i) const {
     auto const lo = m_leaf_first[l][i];
     return lo < m_leaf_offsets.size() ? m_leaf_offsets[lo] : m_size;
   }
-  MKN_KUL_FN_SIG_ALL_RET SIZE size(std::size_t const l, std::size_t const i) const {
+  MKN_KUL_FN_SIG_ALL_RET Size_t size(std::size_t const l, std::size_t const i) const {
     auto const lo = m_leaf_first[l][i], hi = m_leaf_first[l][i + 1];
     return hi == lo ? 0 : m_leaf_offsets[hi - 1] + m_leaf_sizes[hi - 1] - m_leaf_offsets[lo];
   }
 
   // the block's values the layout takes: the last leaf's end
-  MKN_KUL_FN_SIG_ALL_RET SIZE size() const { return m_size; }
+  MKN_KUL_FN_SIG_ALL_RET Size_t size() const { return m_size; }
 
  private:
   std::array<std::vector<std::size_t>, depth - 1> m_first{};   // per level, CSR over the next
   std::array<std::vector<std::size_t>, depth> m_leaf_first{};  // per level, CSR over the leaves
-  std::vector<SIZE> m_leaf_offsets, m_leaf_sizes;
-  SIZE m_size = 0;
+  std::vector<Size_t> m_leaf_offsets, m_leaf_sizes;
+  Size_t m_size = 0;
 };
 
 // a NestedSpanLayout over memory owning none of it: base the block's first value
-template <typename T, std::size_t depth, typename SIZE = size_t>
+template <typename T, std::size_t depth, typename Size_t = size_t>
 class NestedSpanSet {
  public:
   using value_type = T;
-  using span_type = Span<T, SIZE>;
-  using layout_type = NestedSpanLayout<depth, SIZE>;
+  using span_type = Span<T, Size_t>;
+  using layout_type = NestedSpanLayout<depth, Size_t>;
 
   NestedSpanSet() = default;
   NestedSpanSet(T* const base, std::shared_ptr<layout_type const> layout)
@@ -165,7 +165,7 @@ class NestedSpanSet {
 
   MKN_KUL_FN_SIG_ALL_RET T* data() const { return m_base; }
   MKN_KUL_FN_SIG_ALL_RET layout_type const& layout() const { return *m_layout; }
-  MKN_KUL_FN_SIG_ALL_RET SIZE size() const {
+  MKN_KUL_FN_SIG_ALL_RET Size_t size() const {
     return m_layout->size();
   }  // the values the layout takes
 
@@ -179,18 +179,18 @@ class NestedSpanSet {
 
 // a NestedSpanSet over owner's values, owner kept alive by the shared_ptr: an allocation (a
 //  std::vector, any allocator) or a handle on memory owned elsewhere
-template <typename T, std::size_t depth, typename SIZE = size_t, typename Owner>
-std::shared_ptr<NestedSpanSet<T, depth, SIZE>> owned_nested_span_set(
-    Owner owner, std::shared_ptr<NestedSpanLayout<depth, SIZE> const> layout) {
+template <typename T, std::size_t depth, typename Size_t = size_t, typename Owner>
+std::shared_ptr<NestedSpanSet<T, depth, Size_t>> owned_nested_span_set(
+    Owner owner, std::shared_ptr<NestedSpanLayout<depth, Size_t> const> layout) {
   static_assert(is_span_like_v<Owner>, "Owner is not Span-able");
   if (static_cast<std::size_t>(layout->size()) > static_cast<std::size_t>(owner.size()))
     throw std::out_of_range("owned_nested_span_set: the layout exceeds the owner");
   struct Held {
     Owner owner;
-    NestedSpanSet<T, depth, SIZE> set;
+    NestedSpanSet<T, depth, Size_t> set;
   };
   auto held = std::make_shared<Held>(Held{std::move(owner), {}});
-  held->set = NestedSpanSet<T, depth, SIZE>{held->owner.data(), std::move(layout)};
+  held->set = NestedSpanSet<T, depth, Size_t>{held->owner.data(), std::move(layout)};
   return {held, &held->set};  // shares held, points at its set
 }
 

@@ -17,7 +17,7 @@ static inline void mult_incr(uint64_t const n, K const alpha, Y const* x, T* y)
 }
 
 template <typename T, typename K>
-static inline K dot(Size_t const n, T const* x, K const* y)
+static inline K dot(strong::Size_t const n, T const* x, K const* y)
   requires((std::is_same_v<T, float> || std::is_same_v<T, double>) &&
            !std::is_same_v<T, std::atomic<K>> && !std::is_same_v<K, std::atomic<T>>)
 {
@@ -25,14 +25,14 @@ static inline K dot(Size_t const n, T const* x, K const* y)
 }
 
 template <typename T, typename K, typename Y = T>
-static inline void scale(Size_t const n, std::atomic<K> const& alpha, T* x)
+static inline void scale(strong::Size_t const n, std::atomic<K> const& alpha, T* x)
   requires(std::is_same_v<T, float> || std::is_same_v<T, double>)
 {
   detail::scale(n, alpha.load(), x);
 }
 
 template <typename T, typename K, typename Y = T>
-static inline void scale(Size_t const n, K const alpha, T* x)
+static inline void scale(strong::Size_t const n, K const alpha, T* x)
   requires(std::is_same_v<T, float> || std::is_same_v<T, double>)
 {
   detail::scale(n, alpha, x);
