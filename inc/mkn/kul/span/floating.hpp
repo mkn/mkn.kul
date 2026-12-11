@@ -392,6 +392,12 @@ struct floating_span_ops<SIZE, Memory> : FloatingSpanHostOps<SIZE> {};
 // Memory: the memory its arrays are in (HostMemory by default). Ops: its steps (zero, reserve,
 //  layout), floating_span_ops for its memory by default, held (given at construction, ops() to
 //  change it: a stream). Kernels read the view, claim slots and carry out the moves
+// ops whose layout step is done when it returns (void: not queued), the moves filled
+template <typename Ops, typename SIZE, typename Moves>
+concept floating_span_layout_returns_moves = std::is_void_v<decltype(std::declval<Ops&>().layout(
+    std::declval<FloatingSpanState<SIZE>&>(), std::declval<SIZE const*>(),
+    std::declval<Moves&>()))>;
+
 template <typename SIZE = std::uint32_t, FloatingSpanMemory Memory = HostMemory,
           typename Ops = floating_span_ops<SIZE, Memory>>
 class FloatingSpanLayout {
@@ -487,8 +493,7 @@ class FloatingSpanLayout {
   }
   // ops returning the moves at once only: a queued step would fill this local after it is gone
   Moves layout(SIZE const* const gaps = nullptr)
-    requires std::is_void_v<decltype(std::declval<Ops&>().layout(std::declval<State&>(), gaps,
-                                                                 std::declval<Moves&>()))>
+    requires floating_span_layout_returns_moves<Ops, SIZE, Moves>
   {
     Moves moves;
     layout(moves, gaps);
