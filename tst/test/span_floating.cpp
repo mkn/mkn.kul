@@ -684,3 +684,41 @@ TEST(FloatingSpanLayout, remove_from_either_end) {
   EXPECT_EQ(l.size(1), 1u);
   b.check(l);
 }
+
+TEST(FloatingSpanLayout, adopt) {
+  for (auto const placement : {Placement::packed, Placement::regions}) {
+    Block b;
+    Layout l(3, {}, placement);
+    l.expect(0, 1);
+    b.slots = {0, 0, -1, 2, -1, -1};  // laid out by the owner: [0 0 _][2] then free
+    auto const v = l.view();
+    v.starts[0] = 0, v.sizes[0] = 2, v.starts[1] = 3, v.sizes[1] = 0, v.starts[2] = 3;
+    v.sizes[2] = 1, v.tail[0] = 1;  // span 0's free slot reserved
+    l.adopt(b.slots.size());
+    EXPECT_EQ(l.tail_room(0), 1u);
+    b.slots[l.claim(0)] = 0;
+    EXPECT_EQ(l.capacity(), 6u);
+    EXPECT_EQ(l.values(), 4u);
+    auto const& c = l;
+    EXPECT_EQ(c.starts()[2], 3u);
+    EXPECT_EQ(c.sizes()[0], 3u);
+    EXPECT_EQ(l.state().arrivals[0], 0u);  // nothing expected
+    b.check(l);
+    l.expect(2, 2);
+    Moves slides;
+    bool const fits = l.reserve(slides);
+    EXPECT_EQ(fits, placement == Placement::packed);  // in regions: none laid yet
+    if (!fits) {
+      auto const moves = l.layout();  // capacity() after it
+      b.layout(moves, l.capacity());
+    }
+    b.slots[l.claim(2)] = 2;
+    b.slots[l.claim(2)] = 2;
+    EXPECT_EQ(l.size(2), 3u);
+    b.check(l);
+  }
+  Layout l(1);
+  EXPECT_THROW(l.adopt(std::size_t{(std::numeric_limits<std::uint32_t>::max)()} + 1),
+               std::length_error);
+  EXPECT_EQ(l.capacity(), 0u);
+}
