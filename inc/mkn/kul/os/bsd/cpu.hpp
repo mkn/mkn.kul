@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <dirent.h>
 #include <pwd.h>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <sys/param.h>
@@ -57,7 +58,7 @@ inline uint32_t cores() {
   uint16_t numCPU;
 #endif
   int mib[4];
-  size_t len = sizeof(numCPU);
+  std::size_t len = sizeof(numCPU);
 
   mib[0] = CTL_HW;
 #if defined(__APPLE__)

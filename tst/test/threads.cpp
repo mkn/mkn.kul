@@ -9,18 +9,18 @@
 using Pool = mkn::kul::ThreadPool<>;
 
 TEST(ThreadPool, RunsEveryTask) {
-  std::atomic<size_t> n{0};
+  std::atomic<std::size_t> n{0};
   Pool pool(4);
-  for (size_t i = 0; i < 1000; ++i) EXPECT_TRUE(pool.async([&]() { ++n; }));
+  for (std::size_t i = 0; i < 1000; ++i) EXPECT_TRUE(pool.async([&]() { ++n; }));
   pool.finish().join();
   EXPECT_EQ(n, 1000u);
   EXPECT_FALSE(pool.exception());
 }
 
 TEST(ThreadPool, TasksQueuedBeforeStartRun) {
-  std::atomic<size_t> n{0};
+  std::atomic<std::size_t> n{0};
   Pool pool(2, false);
-  for (size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
+  for (std::size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
   pool.start().finish().join();
   EXPECT_EQ(n, 10u);
 }
@@ -28,7 +28,7 @@ TEST(ThreadPool, TasksQueuedBeforeStartRun) {
 TEST(ThreadPool, RunsConcurrently) {
   auto const start = std::chrono::steady_clock::now();
   Pool pool(4);
-  for (size_t i = 0; i < 4; ++i)
+  for (std::size_t i = 0; i < 4; ++i)
     pool.async([]() { std::this_thread::sleep_for(std::chrono::milliseconds(100)); });
   pool.finish().join();
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(300));
@@ -39,7 +39,7 @@ TEST(ThreadPool, NoPollingLatency) {
   // interval would be paid every time
   Pool pool(1);
   auto const start = std::chrono::steady_clock::now();
-  for (size_t i = 0; i < 200; ++i) {
+  for (std::size_t i = 0; i < 200; ++i) {
     std::promise<void> ran;
     pool.async([&]() { ran.set_value(); });
     ran.get_future().wait();
@@ -48,10 +48,10 @@ TEST(ThreadPool, NoPollingLatency) {
 }
 
 TEST(ThreadPool, OnErrorHandlesAndPoolContinues) {
-  std::atomic<size_t> errors{0}, n{0};
+  std::atomic<std::size_t> errors{0}, n{0};
   Pool pool(2);
   pool.async([]() { KEXCEPTION("handled"); }, [&](mkn::kul::Exception const&) { ++errors; });
-  for (size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
+  for (std::size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
   pool.finish().join();
   EXPECT_EQ(errors, 1u);
   EXPECT_EQ(n, 10u);
@@ -59,10 +59,10 @@ TEST(ThreadPool, OnErrorHandlesAndPoolContinues) {
 }
 
 TEST(ThreadPool, UnhandledExceptionIsKeptAndPoolContinues) {
-  std::atomic<size_t> n{0};
+  std::atomic<std::size_t> n{0};
   Pool pool(1);
   pool.async([]() { KEXCEPTION("unhandled"); });
-  for (size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
+  for (std::size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
   pool.finish().join();
   EXPECT_EQ(n, 10u);
   EXPECT_TRUE(pool.exception());
@@ -70,15 +70,17 @@ TEST(ThreadPool, UnhandledExceptionIsKeptAndPoolContinues) {
 }
 
 TEST(ThreadPool, OnErrorCanStopPool) {
-  std::atomic<size_t> n{0};
+  std::atomic<std::size_t> n{0};
   std::promise<void> release;
   auto gate = release.get_future().share();
   Pool pool(1);
-  pool.async([gate]() {
-    gate.wait();
-    KEXCEPTION("stop");
-  }, [&](mkn::kul::Exception const&) { pool.stop(); });
-  for (size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
+  pool.async(
+      [gate]() {
+        gate.wait();
+        KEXCEPTION("stop");
+      },
+      [&](mkn::kul::Exception const&) { pool.stop(); });
+  for (std::size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
   release.set_value();
   pool.join();
   EXPECT_EQ(n, 0u);
@@ -87,8 +89,7 @@ TEST(ThreadPool, OnErrorCanStopPool) {
 
 TEST(ThreadPool, ThrowingOnErrorBecomesPoolException) {
   Pool pool(1);
-  pool.async([]() { KEXCEPTION("first"); },
-             [](mkn::kul::Exception const& e) { throw e; });
+  pool.async([]() { KEXCEPTION("first"); }, [](mkn::kul::Exception const& e) { throw e; });
   pool.finish().join();
   EXPECT_THROW(pool.rethrow(), mkn::kul::Exception);
 }
@@ -115,12 +116,12 @@ TEST(ThreadPool, StopFromTaskDoesNotDeadlock) {
 }
 
 TEST(ThreadPool, StopDropsQueuedTasks) {
-  std::atomic<size_t> n{0};
+  std::atomic<std::size_t> n{0};
   std::promise<void> release;
   auto gate = release.get_future().share();
   Pool pool(1);
   pool.async([&, gate]() { gate.wait(); });
-  for (size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
+  for (std::size_t i = 0; i < 10; ++i) pool.async([&]() { ++n; });
   pool.stop();
   release.set_value();
   pool.join();

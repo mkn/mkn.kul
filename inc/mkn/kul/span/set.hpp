@@ -46,11 +46,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 namespace mkn::kul {
 
 // spans anywhere in memory, owning none of it
-template <typename T, typename SIZE = size_t>
+template <typename T, typename Size_t = std::size_t>
 class SpanSet {
  public:
   using value_type = T;
-  using span_type = Span<T, SIZE>;
+  using span_type = Span<T, Size_t>;
 
   SpanSet() = default;
   SpanSet(std::vector<span_type> spans) : m_spans{std::move(spans)} {
@@ -68,22 +68,22 @@ class SpanSet {
   MKN_KUL_FN_SIG_ALL_RET auto end() const { return m_spans.end(); }
 
   // the values of every span
-  MKN_KUL_FN_SIG_ALL_RET SIZE const& size() const { return m_size; }
+  MKN_KUL_FN_SIG_ALL_RET Size_t const& size() const { return m_size; }
   MKN_KUL_FN_SIG_ALL_RET std::size_t spans() const { return m_spans.size(); }
 
  private:
   std::vector<span_type> m_spans;
-  SIZE m_size = 0;
+  Size_t m_size = 0;
 };
 
 // spans of sizes in turn over owner's values (one block, carved), owner kept alive by the
 //  shared_ptr: an allocation (a std::vector, any allocator) or a handle on memory owned elsewhere
-template <typename T, typename SIZE = size_t, typename Owner>
-std::shared_ptr<SpanSet<T, SIZE>> owned_span_set(Owner owner, std::vector<SIZE> const& sizes) {
+template <typename T, typename Size_t = std::size_t, typename Owner>
+std::shared_ptr<SpanSet<T, Size_t>> owned_span_set(Owner owner, std::vector<Size_t> const& sizes) {
   static_assert(is_span_like_v<Owner>, "Owner is not Span-able");
   struct Held {
     Owner owner;
-    SpanSet<T, SIZE> set;
+    SpanSet<T, Size_t> set;
   };
   auto held = std::make_shared<Held>(Held{std::move(owner), {}});
   auto* at = held->owner.data();
@@ -91,7 +91,7 @@ std::shared_ptr<SpanSet<T, SIZE>> owned_span_set(Owner owner, std::vector<SIZE> 
   for (auto const size : sizes) {
     if (static_cast<std::size_t>(size) > left)
       throw std::out_of_range("owned_span_set: the sizes exceed the owner");
-    held->set.push_back(Span<T, SIZE>{at, size});
+    held->set.push_back(Span<T, Size_t>{at, size});
     at += size;
     left -= static_cast<std::size_t>(size);
   }

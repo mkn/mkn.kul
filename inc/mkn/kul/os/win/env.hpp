@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <direct.h>
 #include <io.h>
 #include <process.h>
+#include <cstddef>
 #include <cstdio>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -52,9 +53,9 @@ namespace kul {
 namespace env {
 
 #if defined(MKN_KUL_MAX_PATH)
-constexpr size_t KUL_MAX_PATH = MKN_KUL_MAX_PATH;
+constexpr std::size_t KUL_MAX_PATH = MKN_KUL_MAX_PATH;
 #elif defined(_MAX_PATH)
-constexpr size_t KUL_MAX_PATH = _MAX_PATH;
+constexpr std::size_t KUL_MAX_PATH = _MAX_PATH;
 #else
 #error  // could not set KUL_MAX_PATH
 #endif  /*MKN_KUL_MAX_PATH*/
@@ -64,7 +65,7 @@ inline std::string EOL() { return mkn::kul::os::EOL(); }
 inline bool EXISTS(char const* c) {
   bool set = 0;
   char* r = 0;
-  size_t len;
+  std::size_t len;
   _dupenv_s(&r, &len, c);
   set = r;
   if (len) free(r);
@@ -72,7 +73,7 @@ inline bool EXISTS(char const* c) {
 }
 inline std::string GET(char const* c, std::string default_ = "") {
   char* r;
-  size_t len;
+  std::size_t len;
   _dupenv_s(&r, &len, c);
   if (len) {
     std::string s(r);

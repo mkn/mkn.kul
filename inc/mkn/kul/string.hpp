@@ -92,11 +92,11 @@ class StringOpHelper {
 class String {
  public:
   static void REPLACE(std::string& s, std::string const& f, std::string const& r) {
-    size_t p = 0;
+    std::size_t p = 0;
     if ((p = s.find(f)) != std::string::npos) s.replace(p, f.size(), r);
   }
   static void REPLACE_ALL(std::string& s, std::string const& f, std::string const& r) {
-    size_t p = s.find(f);
+    std::size_t p = s.find(f);
     while (p != std::string::npos) {
       s.replace(s.find(f, p), f.size(), r);
       p = s.find(f, p + r.size());
@@ -143,7 +143,7 @@ class String {
   }
   static void SPLIT(std::string const& s, std::string const& d, std::vector<std::string>& v) {
     std::string l = s;
-    size_t pos = 0;
+    std::size_t pos = 0;
     while ((pos = l.find(d)) != std::string::npos) {
       v.push_back(l.substr(0, pos));
       l = l.substr(pos + 1);
@@ -160,7 +160,7 @@ class String {
                         char const& e = '\\') {
     std::string l = s, es = std::string(1, e);
     std::string tmp = l;
-    size_t pos = 0, esc = 0;
+    std::size_t pos = 0, esc = 0;
     while ((pos = l.find(d, esc)) != std::string::npos) {
       if (pos && l[pos - 1] == e) {
         esc = pos + 1;

@@ -141,7 +141,7 @@ class Args {
     auto const it = counts.find(s);
     return it == counts.end() ? 0 : it->second;
   }
-  size_t size() const { return vals.size(); }
+  std::size_t size() const { return vals.size(); }
   bool erase(std::string const& key) {
     counts.erase(key);
     return vals.erase(key);

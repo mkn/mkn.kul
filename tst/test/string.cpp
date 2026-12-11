@@ -7,7 +7,7 @@
 TEST(StringOperations, SplitByChar) {
   std::vector<std::string> v;
   mkn::kul::String::SPLIT("split - by - char - dash", '-', v);
-  EXPECT_EQ((size_t)4, v.size());
+  EXPECT_EQ((std::size_t)4, v.size());
   EXPECT_EQ("split ", v[0]);
   EXPECT_EQ(" by ", v[1]);
   EXPECT_EQ(" char ", v[2]);
@@ -17,7 +17,7 @@ TEST(StringOperations, SplitByChar) {
 TEST(StringOperations, SplitByString) {
   std::vector<std::string> v;
   mkn::kul::String::SPLIT("split - by - char - dash", "-", v);
-  EXPECT_EQ((size_t)4, v.size());
+  EXPECT_EQ((std::size_t)4, v.size());
   EXPECT_EQ("split ", v[0]);
   EXPECT_EQ(" by ", v[1]);
   EXPECT_EQ(" char ", v[2]);
@@ -27,7 +27,7 @@ TEST(StringOperations, SplitByString) {
 TEST(StringOperations, SplitByEscapedChar) {
   std::vector<std::string> v;
   mkn::kul::String::ESC_SPLIT("split \\- by - char - dash", '-', v);
-  EXPECT_EQ((size_t)3, v.size());
+  EXPECT_EQ((std::size_t)3, v.size());
   EXPECT_EQ("split - by ", v[0]);
   EXPECT_EQ(" char ", v[1]);
   EXPECT_EQ(" dash", v[2]);

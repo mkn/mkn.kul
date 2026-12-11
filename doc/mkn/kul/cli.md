@@ -80,7 +80,7 @@ public:
   std::string const& get(std::string const& s) const;
   bool               has(std::string const& s) const;
   bool               empty()                   const;
-  size_t             size()                    const;
+  std::size_t             size()                    const;
   bool               erase(std::string const& key);
   auto&              rest()                    const;   // unrecognised tokens
 

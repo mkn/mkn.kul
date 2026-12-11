@@ -116,7 +116,8 @@ class Item {
         if (nv.type() == 2 && it->second.Type() != 3) KEXCEPTION("List expected: " + nv.name());
         if (nv.type() == 3 && it->second.Type() != 4) KEXCEPTION("Map expected: " + nv.name());
         if (nv.type() == 2)
-          for (size_t i = 0; i < it->second.size(); i++) VALIDATE(it->second[i], nv.children());
+          for (std::size_t i = 0; i < it->second.size(); i++)
+            VALIDATE(it->second[i], nv.children());
         if (nv.type() == 3) VALIDATE(it->second, nv.children());
       }
       if (!f) KEXCEPTION("Unexpected key: " + key);

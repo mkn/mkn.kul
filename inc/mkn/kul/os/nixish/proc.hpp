@@ -205,7 +205,7 @@ void Process::expand(std::string& _s) const {
   if (cli.size() > 1) {
     mkn::kul::Process p(cli[0]);
     mkn::kul::ProcessCapture pc(p);
-    for (size_t i = 1; i < cli.size(); i++) p.arg(cli[i]);
+    for (std::size_t i = 1; i < cli.size(); i++) p.arg(cli[i]);
     p.start();
     std::string out(pc.outs());
     if (*out.rbegin() == '\n') out.pop_back();
