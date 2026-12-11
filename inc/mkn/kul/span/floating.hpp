@@ -446,9 +446,18 @@ class FloatingSpanLayout {
   [[nodiscard]] std::size_t region(std::size_t const k) const { return regions_[k]; }
   [[nodiscard]] bool regions_laid() const { return regions_laid_; }
 
-  // spans spans, every one empty, no block (capacity 0), nothing expected. The new arrays made
-  //  before any is swapped in: an allocation that throws leaves the layout as it was
+  // spans spans, every one empty, no block (capacity 0), nothing expected. As many as it has:
+  //  its arrays zeroed in place (nothing allocated); else new arrays made before any is swapped
+  //  in: an allocation that throws leaves the layout as it was
   void resize(std::size_t const spans) {
+    if (spans == this->spans() &&
+        regions_.size() == (placement_ == Placement::regions ? spans + 1 : 0)) {
+      for (auto* const a : {&starts_, &sizes_, &head_, &tail_, &arrivals_, &regions_})
+        ops_.zero(a->data(), a->size());
+      capacity_ = 0;
+      expected_ = regions_laid_ = false;
+      return;
+    }
     std::array<vector_t<Size_t>, 6> arrays;
     for (std::size_t i = 0; i < arrays.size(); ++i) {
       auto const n = i == 5 ? (placement_ == Placement::regions ? spans + 1 : 0) : spans;

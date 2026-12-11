@@ -685,6 +685,31 @@ TEST(FloatingSpanLayout, remove_from_either_end) {
   b.check(l);
 }
 
+TEST(FloatingSpanLayout, resizeToAsManyZeroesInPlace) {  // nothing allocated
+  for (auto const placement : {Placement::packed, Placement::regions}) {
+    Layout l(3, {}, placement);
+    l.expect(1, 2);
+    auto const v = l.view();
+    v.starts[1] = 2, v.sizes[1] = 1, v.head[1] = 1, v.tail[2] = 1;
+    l.adopt(5);
+    auto const* const starts = l.view().starts;
+    l.resize(3);
+    auto const w = l.view();
+    EXPECT_EQ(w.starts, starts);
+    for (std::size_t k = 0; k < 3; ++k) {
+      EXPECT_EQ(w.starts[k] + w.sizes[k] + w.head[k] + w.tail[k] + l.state().arrivals[k], 0u);
+      if (placement == Placement::regions) {
+        EXPECT_EQ(l.region(k), 0u);
+      }
+    }
+    EXPECT_EQ(l.capacity(), 0u);
+    EXPECT_FALSE(l.regions_laid());
+    l.resize(4);  // more: new arrays
+    EXPECT_EQ(l.spans(), 4u);
+    EXPECT_EQ(l.size(3), 0u);
+  }
+}
+
 TEST(FloatingSpanLayout, adopt) {
   for (auto const placement : {Placement::packed, Placement::regions}) {
     Block b;
