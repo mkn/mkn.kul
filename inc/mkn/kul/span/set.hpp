@@ -46,7 +46,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 namespace mkn::kul {
 
 // spans anywhere in memory, owning none of it
-template <typename T, typename Size_t = size_t>
+template <typename T, typename Size_t = std::size_t>
 class SpanSet {
  public:
   using value_type = T;
@@ -78,7 +78,7 @@ class SpanSet {
 
 // spans of sizes in turn over owner's values (one block, carved), owner kept alive by the
 //  shared_ptr: an allocation (a std::vector, any allocator) or a handle on memory owned elsewhere
-template <typename T, typename Size_t = size_t, typename Owner>
+template <typename T, typename Size_t = std::size_t, typename Owner>
 std::shared_ptr<SpanSet<T, Size_t>> owned_span_set(Owner owner, std::vector<Size_t> const& sizes) {
   static_assert(is_span_like_v<Owner>, "Owner is not Span-able");
   struct Held {

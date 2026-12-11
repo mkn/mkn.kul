@@ -331,7 +331,7 @@ class Dir : public fsys::Item {
     if (l_p.path() != r_p.path()) return right;
     l_p = l;
     r_p = r;
-    size_t upsies = 0;
+    std::size_t upsies = 0;
     while (true) {
       left = l_p.real();
       if (right.find(left) != std::string::npos) break;
@@ -339,7 +339,7 @@ class Dir : public fsys::Item {
       upsies++;
     }
     std::string rel = "";
-    for (size_t i = 0; i < upsies; i++) rel += ".." + Dir::SEP();
+    for (std::size_t i = 0; i < upsies; i++) rel += ".." + Dir::SEP();
     right = right.substr(left.size());
     if (right[0] == Dir::SEP().c_str()[0]) right = right.substr(1);
     rel += right;

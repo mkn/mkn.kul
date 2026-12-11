@@ -104,7 +104,7 @@ inline std::vector<std::string> stacktrace(ucontext_t* /*uc*/ = nullptr, int /*s
     return v;
   }
 
-  constexpr size_t frames = 256;
+  constexpr std::size_t frames = 256;
   int i;
   void* buffer[frames];
 

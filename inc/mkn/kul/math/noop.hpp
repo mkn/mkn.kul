@@ -181,9 +181,9 @@ void dot_matrix_vector_incr(strong::Size_t const m, strong::Size_t const n, K co
                             T const* a, T const* x, T const beta, T* y)
   requires(std::is_same_v<T, std::atomic<K>>)
 {
-  for (size_t i = 0; i < m; ++i) {
+  for (std::size_t i = 0; i < m; ++i) {
     K y_i = beta * y[i];
-    for (size_t j = 0; j < n; ++j) y_i += alpha * a[i * n + j] * x[j].load();
+    for (std::size_t j = 0; j < n; ++j) y_i += alpha * a[i * n + j] * x[j].load();
     y[i].store(y_i);
   }
 }
@@ -193,9 +193,9 @@ void dot_matrix_vector_incr(strong::Size_t const m, strong::Size_t const n, K co
                             T const* a, T const* x, T const beta, T* y)
   requires(!std::is_same_v<T, std::atomic<K>>)
 {
-  for (size_t i = 0; i < m; ++i) {
+  for (std::size_t i = 0; i < m; ++i) {
     y[i] = beta * y[i];
-    for (size_t j = 0; j < n; ++j) y[i] += alpha * a[i * n + j] * x[j];
+    for (std::size_t j = 0; j < n; ++j) y[i] += alpha * a[i * n + j] * x[j];
   }
 }
 
@@ -204,9 +204,9 @@ void dot_matrix_vector(strong::Size_t const m, strong::Size_t const n, K const a
                        T const* x, T* y)
   requires(std::is_same_v<T, std::atomic<K>>)
 {
-  for (size_t i = 0; i < m; ++i) {
+  for (std::size_t i = 0; i < m; ++i) {
     K y_i = 0;
-    for (size_t j = 0; j < n; ++j) y_i += alpha * a[i * n + j] * x[j].load();
+    for (std::size_t j = 0; j < n; ++j) y_i += alpha * a[i * n + j] * x[j].load();
     y[i].store(y_i);
   }
 }
@@ -216,9 +216,9 @@ void dot_matrix_vector(strong::Size_t const m, strong::Size_t const n, K const a
                        T const* x, T* y)
   requires(!std::is_same_v<T, std::atomic<K>>)
 {
-  for (size_t i = 0; i < m; ++i) {
+  for (std::size_t i = 0; i < m; ++i) {
     y[i] = 0;
-    for (size_t j = 0; j < n; ++j) y[i] += alpha * a[i * n + j] * x[j];
+    for (std::size_t j = 0; j < n; ++j) y[i] += alpha * a[i * n + j] * x[j];
   }
 }
 

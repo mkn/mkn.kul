@@ -55,7 +55,7 @@ struct is_span_like<T, func::check<decltype(std::declval<T>().data())>,
 template <typename T>
 auto constexpr is_span_like_v = is_span_like<T>::value;
 
-template <typename T, typename Size_t = size_t>
+template <typename T, typename Size_t = std::size_t>
 class Span {
  public:
   using value_type = std::decay_t<T>;
@@ -115,7 +115,7 @@ MKN_KUL_FN_SIG_ALL_RET Span<T const, Size_t> as_const(Span<T, Size_t> const& spa
 }
 
 // a Span of c's elements as c.data() gives them (const kept)
-template <typename Container, typename Size_t = size_t>
+template <typename Container, typename Size_t = std::size_t>
 auto to_span(Container& c) {
   static_assert(is_span_like_v<Container>, "Container is not Span-able");
   using T = std::remove_pointer_t<decltype(c.data())>;
@@ -124,7 +124,7 @@ auto to_span(Container& c) {
 
 // a Span over owner's values, owner kept alive by the shared_ptr: an allocation (a std::vector) or
 //  a handle on memory owned elsewhere, the caller sees a Span either way
-template <typename T, typename Size_t = size_t, typename Owner>
+template <typename T, typename Size_t = std::size_t, typename Owner>
 std::shared_ptr<Span<T, Size_t>> owned_span(Owner owner) {
   static_assert(is_span_like_v<Owner>, "Owner is not Span-able");
   struct Held {

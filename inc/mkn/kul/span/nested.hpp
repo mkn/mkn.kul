@@ -51,7 +51,7 @@ namespace mkn::kul {
 // a tree of spans over one block, depth levels, the leaves the last: each leaf at an offset aligned
 //  to align values, after the previous; a node the span from its first leaf's start to its last's
 //  end. The layout alone, no memory: NestedSpanSet views memory through it, one layout any block
-template <std::size_t depth, typename Size_t = size_t>
+template <std::size_t depth, typename Size_t = std::size_t>
 class NestedSpanLayout {
   static_assert(depth >= 1, "NestedSpanLayout: at least the leaves");
 
@@ -136,7 +136,7 @@ class NestedSpanLayout {
 };
 
 // a NestedSpanLayout over memory owning none of it: base the block's first value
-template <typename T, std::size_t depth, typename Size_t = size_t>
+template <typename T, std::size_t depth, typename Size_t = std::size_t>
 class NestedSpanSet {
  public:
   using value_type = T;
@@ -179,7 +179,7 @@ class NestedSpanSet {
 
 // a NestedSpanSet over owner's values, owner kept alive by the shared_ptr: an allocation (a
 //  std::vector, any allocator) or a handle on memory owned elsewhere
-template <typename T, std::size_t depth, typename Size_t = size_t, typename Owner>
+template <typename T, std::size_t depth, typename Size_t = std::size_t, typename Owner>
 std::shared_ptr<NestedSpanSet<T, depth, Size_t>> owned_nested_span_set(
     Owner owner, std::shared_ptr<NestedSpanLayout<depth, Size_t> const> layout) {
   static_assert(is_span_like_v<Owner>, "Owner is not Span-able");

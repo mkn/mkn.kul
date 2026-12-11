@@ -15,7 +15,7 @@ using Int64_t = StrongType<int64_t>;
 using Uint16_t = StrongType<uint16_t>;
 using Uint32_t = StrongType<uint32_t>;
 using Uint64_t = StrongType<uint64_t>;
-using Size_t = StrongType<size_t>;
+using Size_t = StrongType<std::size_t>;
 
 }  // namespace mkn::kul::strong
 

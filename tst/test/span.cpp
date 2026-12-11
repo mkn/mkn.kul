@@ -28,7 +28,8 @@ TEST(Span, init) {
 }
 
 TEST(owned_span_set, carvesOneAllocation) {
-  auto set = mkn::kul::owned_span_set<double>(std::vector<double>(6), std::vector<size_t>{1, 2, 3});
+  auto set =
+      mkn::kul::owned_span_set<double>(std::vector<double>(6), std::vector<std::size_t>{1, 2, 3});
   EXPECT_EQ(set->spans(), 3u);
   EXPECT_EQ(set->size(), 6u);
   EXPECT_EQ((*set)[1].data(), (*set)[0].data() + 1);  // one block, in turn
@@ -38,25 +39,28 @@ TEST(owned_span_set, carvesOneAllocation) {
   for (auto span : *set)
     for (auto& d : span) d = v++;  // 0 | 1 2 | 3 4 5
   std::vector<std::vector<double>> const expected{{0}, {1, 2}, {3, 4, 5}};
-  for (size_t i = 0; i < expected.size(); i++)
+  for (std::size_t i = 0; i < expected.size(); i++)
     EXPECT_EQ(std::vector<double>((*set)[i].begin(), (*set)[i].end()), expected[i]) << i;
 }
 
 TEST(owned_span_set, emptySpans) {
-  auto set = mkn::kul::owned_span_set<double>(std::vector<double>(3), std::vector<size_t>{2, 0, 1});
+  auto set =
+      mkn::kul::owned_span_set<double>(std::vector<double>(3), std::vector<std::size_t>{2, 0, 1});
   auto it = set->begin();
   EXPECT_EQ((*it).size(), 2u);
   EXPECT_EQ((*++it).size(), 0u);  // empty span in the middle
   EXPECT_EQ((*++it).size(), 1u);
   EXPECT_TRUE(++it == set->end());
 
-  auto const none = mkn::kul::owned_span_set<double>(std::vector<double>{}, std::vector<size_t>{});
+  auto const none =
+      mkn::kul::owned_span_set<double>(std::vector<double>{}, std::vector<std::size_t>{});
   EXPECT_TRUE(none->begin() == none->end());
 }
 
 TEST(owned_span_set, refusesSizesPastTheOwner) {
-  EXPECT_THROW(mkn::kul::owned_span_set<double>(std::vector<double>(2), std::vector<size_t>{1, 2}),
-               std::out_of_range);
+  EXPECT_THROW(
+      mkn::kul::owned_span_set<double>(std::vector<double>(2), std::vector<std::size_t>{1, 2}),
+      std::out_of_range);
 }
 
 TEST(SpanSet, spansAnywhereInMemory) {
@@ -89,7 +93,7 @@ TEST(owned_span, viewsMemoryOwnedElsewhere) {
   struct Handle {
     std::shared_ptr<std::vector<double>> keep;
     double* data() { return keep->data(); }
-    size_t size() const { return keep->size(); }
+    [[nodiscard]] std::size_t size() const { return keep->size(); }
   };
   auto values = std::make_shared<std::vector<double>>(std::vector<double>{1, 2});
   auto span = mkn::kul::owned_span<double>(Handle{values});
@@ -106,7 +110,7 @@ TEST(owned_span, constValues) {
   struct ReadOnly {  // memory only read through the handle
     std::shared_ptr<std::vector<double> const> keep;
     double const* data() const { return keep->data(); }
-    size_t size() const { return keep->size(); }
+    [[nodiscard]] std::size_t size() const { return keep->size(); }
   };
   auto const ro = mkn::kul::owned_span<double const>(
       ReadOnly{std::make_shared<std::vector<double> const>(std::vector<double>{4, 5})});
@@ -115,7 +119,7 @@ TEST(owned_span, constValues) {
 
 TEST(owned_span_set, constValues) {
   auto const set = mkn::kul::owned_span_set<double const>(std::vector<double>{0, 1, 2},
-                                                          std::vector<size_t>{1, 2});
+                                                          std::vector<std::size_t>{1, 2});
   static_assert(std::is_same_v<decltype((*set)[0].data()), double const*>);
   EXPECT_EQ(set->size(), 3u);
   EXPECT_EQ((*set)[1][1], 2.);
@@ -140,7 +144,8 @@ TEST(SpanSet, pushBackOfItsOwnSpan) {
 }
 
 TEST(owned_span_set, exactFitAndEmptySpans) {
-  auto set = mkn::kul::owned_span_set<double>(std::vector<double>(3), std::vector<size_t>{0, 3, 0});
+  auto set =
+      mkn::kul::owned_span_set<double>(std::vector<double>(3), std::vector<std::size_t>{0, 3, 0});
   EXPECT_EQ(set->spans(), 3u);
   EXPECT_EQ(set->size(), 3u);
 }
@@ -164,11 +169,12 @@ TEST(Span, setters) {
 
 namespace {
 // 2 fields, of 2 then 1 patches, of tiles {2, 3}, {1} then {4}: leaves 2 3 1 4
-auto layout_3(size_t const align = 1) {
+auto layout_3(std::size_t const align = 1) {
   using Layout = mkn::kul::NestedSpanLayout<3>;
   return std::make_shared<Layout const>(
-      std::array<std::vector<size_t>, 2>{std::vector<size_t>{2, 1}, std::vector<size_t>{2, 1, 1}},
-      std::vector<size_t>{2, 3, 1, 4}, align);
+      std::array<std::vector<std::size_t>, 2>{std::vector<std::size_t>{2, 1},
+                                              std::vector<std::size_t>{2, 1, 1}},
+      std::vector<std::size_t>{2, 3, 1, 4}, align);
 }
 }  // namespace
 
@@ -178,8 +184,8 @@ TEST(NestedSpanLayout, nodesSpanTheirLeaves) {
   EXPECT_EQ(layout->nodes(0), 2u);
   EXPECT_EQ(layout->nodes(1), 3u);
   EXPECT_EQ(layout->nodes(2), 4u);
-  EXPECT_EQ(layout->children(0, 1), (std::pair<size_t, size_t>{2, 3}));
-  EXPECT_EQ(layout->children(1, 0), (std::pair<size_t, size_t>{0, 2}));
+  EXPECT_EQ(layout->children(0, 1), (std::pair<std::size_t, std::size_t>{2, 3}));
+  EXPECT_EQ(layout->children(1, 0), (std::pair<std::size_t, std::size_t>{0, 2}));
   EXPECT_EQ(layout->offset(0, 0), 0u);  // field 0: leaves 0 1 2
   EXPECT_EQ(layout->size(0, 0), 6u);
   EXPECT_EQ(layout->offset(0, 1), 6u);  // field 1: leaf 3
@@ -199,7 +205,7 @@ TEST(NestedSpanLayout, alignedLeavesLeaveGapsInTheirNodes) {
 
 TEST(NestedSpanLayout, emptyNodes) {
   using Layout = mkn::kul::NestedSpanLayout<2>;
-  Layout const layout{{std::vector<size_t>{1, 0, 2}}, std::vector<size_t>{3, 1, 2}};
+  Layout const layout{{std::vector<std::size_t>{1, 0, 2}}, std::vector<std::size_t>{3, 1, 2}};
   EXPECT_EQ(layout.size(1, 0), 0u + 3u);
   EXPECT_EQ(layout.size(0, 1), 0u);
   EXPECT_EQ(layout.offset(0, 1), 3u);  // where its leaves would be
@@ -209,9 +215,9 @@ TEST(NestedSpanLayout, emptyNodes) {
 
 TEST(NestedSpanLayout, refusesAFanoutNotCoveringTheLevelBelow) {
   using Layout = mkn::kul::NestedSpanLayout<2>;
-  EXPECT_THROW((Layout{{std::vector<size_t>{1, 1}}, std::vector<size_t>{1, 2, 3}}),
+  EXPECT_THROW((Layout{{std::vector<std::size_t>{1, 1}}, std::vector<std::size_t>{1, 2, 3}}),
                std::invalid_argument);
-  EXPECT_THROW((Layout{{std::vector<size_t>{3}}, std::vector<size_t>{1, 2, 3}, 0}),
+  EXPECT_THROW((Layout{{std::vector<std::size_t>{3}}, std::vector<std::size_t>{1, 2, 3}, 0}),
                std::invalid_argument);
 }
 
@@ -253,7 +259,7 @@ TEST(NestedSpanLayout, refusesOffsetsPastSize) {
 
 TEST(NestedSpanLayout, refusesAFanoutCountPastTheLevelBelow) {
   using Layout = mkn::kul::NestedSpanLayout<2>;
-  EXPECT_THROW((Layout{{std::vector<size_t>{SIZE_MAX, 2}}, std::vector<size_t>{1}}),
+  EXPECT_THROW((Layout{{std::vector<std::size_t>{SIZE_MAX, 2}}, std::vector<std::size_t>{1}}),
                std::invalid_argument);
 }
 
