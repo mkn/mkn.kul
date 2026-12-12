@@ -45,9 +45,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 namespace mkn {
 namespace kul {
 
-template <size_t N, typename T>
+template <std::size_t N, typename T>
 struct Pointer {
-  static constexpr size_t INDEX = N;
+  static constexpr std::size_t INDEX = N;
   T* p = nullptr;
 };
 
@@ -55,7 +55,7 @@ template <typename Tuple>
 struct PointersApply {
   PointersApply(Tuple& t) : tuple{t} {}
 
-  template <size_t i>
+  template <std::size_t i>
   auto operator()() {
     auto t = std::get<i>(tuple);
     using T = decltype(t);
@@ -81,21 +81,21 @@ auto _make_pointer_container(std::tuple<Args...>&& t) {
 template <typename... Refs>
 auto make_pointer_container(Refs&&... args) {
   auto tuple = std::forward_as_tuple(args...);
-  constexpr size_t size = std::tuple_size<decltype(tuple)>::value;
+  constexpr std::size_t size = std::tuple_size<decltype(tuple)>::value;
   return _make_pointer_container(apply_N<size>(PointersApply{tuple}));
 }
 
 template <typename T>
 struct ApplySingleTupleValue {
   constexpr ApplySingleTupleValue(T t_) : t{t_} {}
-  template <size_t i>
+  template <std::size_t i>
   constexpr auto operator()() {
     return t;
   }
   T t;
 };
 
-template <typename T, size_t Size>
+template <typename T, std::size_t Size>
 constexpr auto tuple_from(T t) {
   return apply_N<Size>(ApplySingleTupleValue{t});
 }

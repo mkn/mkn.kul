@@ -7,7 +7,7 @@
 ```cpp
 class Exception : public mkn::kul::Exception {
 public:
-  Exception(char const* f, size_t const& l, std::string const& s);
+  Exception(char const* f, std::size_t const& l, std::string const& s);
 };
 ```
 
@@ -23,10 +23,10 @@ public:
   virtual ~AReader();
 
   virtual char const* readLine() = 0;
-  virtual size_t      read(char* c, size_t const& l) = 0;
-  virtual void        seek(size_t const& l) = 0;
+  virtual std::size_t      read(char* c, std::size_t const& l) = 0;
+  virtual void        seek(std::size_t const& l) = 0;
 
-  static void seek(std::ifstream& f, size_t const& l);
+  static void seek(std::ifstream& f, std::size_t const& l);
 };
 ```
 
@@ -42,8 +42,8 @@ public:
   ~Reader();
 
   char const* readLine();
-  size_t      read(char* c, size_t const& s);
-  void        seek(size_t const& l);
+  std::size_t      read(char* c, std::size_t const& s);
+  void        seek(std::size_t const& l);
 };
 ```
 
@@ -59,9 +59,9 @@ public:
   ~BinaryReader();
 
   char const* readLine();
-  size_t      read(char*    c, size_t const& s);
-  size_t      read(uint8_t* c, size_t const& s);
-  void        seek(size_t const& s);
+  std::size_t      read(char*    c, std::size_t const& s);
+  std::size_t      read(uint8_t* c, std::size_t const& s);
+  void        seek(std::size_t const& s);
 };
 ```
 
@@ -74,8 +74,8 @@ public:
   void close();
 
   AWriter& write(char const*    c, bool nl = false);
-  AWriter& write(char const*    c, size_t len);
-  AWriter& write(uint8_t const* c, size_t len);
+  AWriter& write(char const*    c, std::size_t len);
+  AWriter& write(uint8_t const* c, std::size_t len);
 
   template <class T>
   AWriter& operator<<(T const& s);

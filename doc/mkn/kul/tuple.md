@@ -7,9 +7,9 @@
 Tagged pointer carrying a compile-time index.
 
 ```cpp
-template <size_t N, typename T>
+template <std::size_t N, typename T>
 struct Pointer {
-  static constexpr size_t INDEX = N;
+  static constexpr std::size_t INDEX = N;
   T* p = nullptr;
 };
 ```
@@ -23,7 +23,7 @@ template <typename Tuple>
 struct PointersApply {
   PointersApply(Tuple& t);
 
-  template <size_t i>
+  template <std::size_t i>
   auto operator()();   // returns Pointer<i, std::tuple_element_t<i, Tuple>>
 };
 ```
@@ -48,7 +48,7 @@ template <typename T>
 struct ApplySingleTupleValue {
   constexpr ApplySingleTupleValue(T t_);
 
-  template <size_t i>
+  template <std::size_t i>
   constexpr auto operator()();
 };
 ```
@@ -61,6 +61,6 @@ template <typename... Refs>
 auto make_pointer_container(Refs&&... args);
 
 // Create a std::tuple of Size copies of value t
-template <typename T, size_t Size>
+template <typename T, std::size_t Size>
 constexpr auto tuple_from(T t);
 ```

@@ -51,7 +51,7 @@ auto constexpr none(Container const& c, Fn fn = to_bool);
 ## Compile-time loop
 
 ```cpp
-// Invoke fn with integral_constant<size_t, 0..N-1>; collect results per M
+// Invoke fn with integral_constant<std::size_t, 0..N-1>; collect results per M
 template <std::size_t N, auto M = for_N_R_mode::make_tuple, typename Fn>
 constexpr auto for_N(Fn& fn);
 

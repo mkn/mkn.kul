@@ -52,16 +52,17 @@ namespace io {
 
 class Exception : public mkn::kul::Exception {
  public:
-  Exception(char const* f, size_t const& l, std::string const& s) : mkn::kul::Exception(f, l, s) {}
+  Exception(char const* f, std::size_t const& l, std::string const& s)
+      : mkn::kul::Exception(f, l, s) {}
 };
 
-inline std::streamsize checkedStreamSize(size_t const& l) KTHROW(Exception) {
-  if (l > static_cast<size_t>((std::numeric_limits<std::streamsize>::max)()))
+inline std::streamsize checkedStreamSize(std::size_t const& l) KTHROW(Exception) {
+  if (l > static_cast<std::size_t>((std::numeric_limits<std::streamsize>::max)()))
     KEXCEPT(Exception, "Length exceeds maximum stream size");
   return static_cast<std::streamsize>(l);
 }
-inline std::streamoff checkedStreamOff(size_t const& l) KTHROW(Exception) {
-  if (l > static_cast<size_t>((std::numeric_limits<std::streamoff>::max)()))
+inline std::streamoff checkedStreamOff(std::size_t const& l) KTHROW(Exception) {
+  if (l > static_cast<std::size_t>((std::numeric_limits<std::streamoff>::max)()))
     KEXCEPT(Exception, "Length exceeds maximum stream size");
   return static_cast<std::streamoff>(l);
 }
@@ -77,9 +78,9 @@ class AReader {
   virtual ~AReader() {}
   virtual char const* readLine() = 0;
   // reads up to l bytes into c, not null terminated, returns the number read
-  virtual size_t read(char* c, size_t const& l) = 0;
-  virtual void seek(size_t const& l) = 0;
-  static void seek(std::ifstream& _f, size_t const& _l) { _f.seekg(checkedStreamOff(_l)); }
+  virtual std::size_t read(char* c, std::size_t const& l) = 0;
+  virtual void seek(std::size_t const& l) = 0;
+  static void seek(std::ifstream& _f, std::size_t const& _l) { _f.seekg(checkedStreamOff(_l)); }
 
  protected:
   char const* readLine(std::ifstream& _f) {
@@ -108,10 +109,10 @@ class AReader {
     return 0;
   }
   // reads up to l bytes into c, not null terminated, returns the number read
-  size_t read(char* c, std::ifstream& _f, size_t const& l) {
+  std::size_t read(char* c, std::ifstream& _f, std::size_t const& l) {
     if (!_f.good()) return 0;
     _f.read(c, checkedStreamSize(l));
-    return static_cast<size_t>(_f.gcount());
+    return static_cast<std::size_t>(_f.gcount());
   }
   std::ifstream f;
 
@@ -126,8 +127,8 @@ class Reader : public AReader {
   Reader(F const& c) : Reader(c.full()) {}
   ~Reader() { f.close(); }
   char const* readLine() { return AReader::readLine(f); }
-  size_t read(char* c, size_t const& s) { return AReader::read(c, f, s); }
-  void seek(size_t const& l) { AReader::seek(f, l); }
+  std::size_t read(char* c, std::size_t const& s) { return AReader::read(c, f, s); }
+  void seek(std::size_t const& l) { AReader::seek(f, l); }
 };
 class BinaryReader : public AReader {
  private:
@@ -141,10 +142,10 @@ class BinaryReader : public AReader {
   ~BinaryReader() { f.close(); }
   char const* readLine() { return AReader::readLine(f); }
 #ifdef _WIN32
-  size_t read(char* c, size_t const& s) { return AReader::read(c, f, s); }
+  std::size_t read(char* c, std::size_t const& s) { return AReader::read(c, f, s); }
 #else
-  size_t read(char* c, size_t const& s) {
-    size_t red = 0;
+  std::size_t read(char* c, std::size_t const& s) {
+    std::size_t red = 0;
     try {
       red = f.readsome(c, checkedStreamSize(s));
       KLOG(INF) << red;
@@ -153,8 +154,8 @@ class BinaryReader : public AReader {
     }
     return red;
   }
-  size_t read(uint8_t* c, size_t const& s) {
-    size_t red = 0;
+  std::size_t read(uint8_t* c, std::size_t const& s) {
+    std::size_t red = 0;
     try {
       red = f.readsome((char*)c, checkedStreamSize(s));
     } catch (std::ios_base::failure const& e) {
@@ -163,7 +164,7 @@ class BinaryReader : public AReader {
     return red;
   }
 #endif
-  void seek(size_t const& s) { AReader::seek(f, s); }
+  void seek(std::size_t const& s) { AReader::seek(f, s); }
 };
 
 class AWriter {
@@ -180,11 +181,11 @@ class AWriter {
       f << c;
     return *this;
   }
-  AWriter& write(char const* c, size_t len) {
+  AWriter& write(char const* c, std::size_t len) {
     f.write(c, checkedStreamSize(len));
     return *this;
   }
-  AWriter& write(uint8_t const* c, size_t len) {
+  AWriter& write(uint8_t const* c, std::size_t len) {
     f.write((char const*)(c), checkedStreamSize(len));
     return *this;
   }

@@ -202,7 +202,8 @@ class Test {
 
     {
       std::vector<double> block{1, 5, 5, 3, 4, 5};
-      auto const spanset = mkn::kul::owned_span_set<double>(block, std::vector<size_t>{3, 2, 1});
+      auto const spanset =
+          mkn::kul::owned_span_set<double>(block, std::vector<std::size_t>{3, 2, 1});
       for (auto const& span : *spanset) {
         KLOG(INF) << span.size();
         for (auto const& d0 : span) KLOG(INF) << d0;

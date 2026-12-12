@@ -63,14 +63,15 @@ T abs(T const& f) {
 }
 
 template <class T = float>
-T pow(Float_t const& f, Int16_t const& e = 2) {
+T pow(strong::Float_t const& f, strong::Int16_t const& e = 2) {
   T r = f < 0 ? -1 : 1;
   for (uint16_t i = 0; i < abs(e); i++) r *= f;
   return e < 0 ? 1 / r : r;
 }
 
 template <class T = float>
-T root(Float_t const& f, Int16_t const& r = 2, Int16_t const& it = 6, T g = 0) {
+T root(strong::Float_t const& f, strong::Int16_t const& r = 2, strong::Int16_t const& it = 6,
+       T g = 0) {
   if (r < 1) KEXCEPT(Exception, "Invalid root quotient, must be greater than abs(1)");
   if (g == 0) g = r >= f || r + r >= f ? 1 : (int)f / (r + r);
   for (uint16_t i = 0; i < it; i++) g = ((float)1 / r) * (((r - 1) * g) + (f / pow<T>(g, r - 1)));

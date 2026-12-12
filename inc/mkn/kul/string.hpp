@@ -92,11 +92,11 @@ class StringOpHelper {
 class String {
  public:
   static void REPLACE(std::string& s, std::string const& f, std::string const& r) {
-    size_t p = 0;
+    std::size_t p = 0;
     if ((p = s.find(f)) != std::string::npos) s.replace(p, f.size(), r);
   }
   static void REPLACE_ALL(std::string& s, std::string const& f, std::string const& r) {
-    size_t p = s.find(f);
+    std::size_t p = s.find(f);
     while (p != std::string::npos) {
       s.replace(s.find(f, p), f.size(), r);
       p = s.find(f, p + r.size());
@@ -143,7 +143,7 @@ class String {
   }
   static void SPLIT(std::string const& s, std::string const& d, std::vector<std::string>& v) {
     std::string l = s;
-    size_t pos = 0;
+    std::size_t pos = 0;
     while ((pos = l.find(d)) != std::string::npos) {
       v.push_back(l.substr(0, pos));
       l = l.substr(pos + 1);
@@ -160,7 +160,7 @@ class String {
                         char const& e = '\\') {
     std::string l = s, es = std::string(1, e);
     std::string tmp = l;
-    size_t pos = 0, esc = 0;
+    std::size_t pos = 0, esc = 0;
     while ((pos = l.find(d, esc)) != std::string::npos) {
       if (pos && l[pos - 1] == e) {
         esc = pos + 1;
@@ -213,6 +213,39 @@ class String {
         if (!l.empty()) v.push_back(l);
     } else
       v.push_back(s);
+  }
+
+  // the words of a value as written (a settings or project file's): whitespace separates,
+  //  "..." / '...' group (literal inside, the quotes dropped), "\ " outside quotes is a space, any
+  //  other backslash kept (C:\SDK\lib, a regex's \.). Not cli::asArgs, for command lines, where a
+  //  backslash escapes
+  static std::vector<std::string> WORDS(std::string const& s) KTHROW(StringException) {
+    std::vector<std::string> out;
+    std::string cur;
+    char quote = 0;
+    auto const push = [&]() {
+      if (cur.size()) out.push_back(cur);
+      cur.clear();
+    };
+    for (std::size_t i = 0; i < s.size(); ++i) {
+      char const c = s[i];
+      if (quote) {
+        if (c == quote)
+          quote = 0;
+        else
+          cur += c;
+      } else if (c == '\\' && i + 1 < s.size() && s[i + 1] == ' ')
+        cur += s[++i];
+      else if (c == '"' || c == '\'')
+        quote = c;
+      else if (std::isspace(static_cast<unsigned char>(c)))
+        push();
+      else
+        cur += c;
+    }
+    if (quote) KEXCEPT(StringException, "Unclosed quote in: " + s);
+    push();
+    return out;
   }
 
   static bool BOOL(std::string s) {

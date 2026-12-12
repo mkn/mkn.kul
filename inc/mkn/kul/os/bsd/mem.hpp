@@ -34,6 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef MKN_KUL_OS_BSD_MEM_HPP_
 #define MKN_KUL_OS_BSD_MEM_HPP_
 
+#include <cstddef>
 #include <cstdint>
 
 #include <sys/resource.h>
@@ -64,7 +65,7 @@ inline bool task_basic(mach_task_basic_info& info) {
 
 inline bool kinfo(struct kinfo_proc& kp) {
   int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(getpid())};
-  size_t len = sizeof(kp);
+  std::size_t len = sizeof(kp);
   return sysctl(mib, 4, &kp, &len, nullptr, 0) == 0 && len == sizeof(kp);
 }
 

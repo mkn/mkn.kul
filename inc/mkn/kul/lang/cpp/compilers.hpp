@@ -152,14 +152,14 @@ class Compilers {
     auto const toks = commandArgs(raw);
     if (toks.empty()) return id;
 
-    size_t binaryIdx = 0;
-    for (size_t i = 0; i < toks.size(); ++i) {
+    std::size_t binaryIdx = 0;
+    for (std::size_t i = 0; i < toks.size(); ++i) {
       if (!toks[i].empty() && toks[i][0] == '-') break;
       binaryIdx = i;
     }
     id.binary = toks[binaryIdx];
-    for (size_t i = 0; i < binaryIdx; ++i) id.prefix.push_back(toks[i]);
-    for (size_t i = binaryIdx + 1; i < toks.size(); ++i) id.trailing.push_back(toks[i]);
+    for (std::size_t i = 0; i < binaryIdx; ++i) id.prefix.push_back(toks[i]);
+    for (std::size_t i = binaryIdx + 1; i < toks.size(); ++i) id.trailing.push_back(toks[i]);
     return id;
   }
 
@@ -172,7 +172,7 @@ class Compilers {
     if (endsWith(token, suffix)) return true;
     // strip a trailing version suffix ("-10", "-17.0") and retry, so target-triple
     // prefixed + versioned binaries (e.g. "x86_64-linux-gnu-g++-12") also match.
-    size_t i = token.size();
+    std::size_t i = token.size();
     while (i > 0 && (std::isdigit(static_cast<unsigned char>(token[i - 1])) || token[i - 1] == '.'))
       --i;
     if (i > 0 && i < token.size() && token[i - 1] == '-') {

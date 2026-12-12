@@ -7,7 +7,7 @@
 TEST(StringOperations, SplitByChar) {
   std::vector<std::string> v;
   mkn::kul::String::SPLIT("split - by - char - dash", '-', v);
-  EXPECT_EQ((size_t)4, v.size());
+  EXPECT_EQ((std::size_t)4, v.size());
   EXPECT_EQ("split ", v[0]);
   EXPECT_EQ(" by ", v[1]);
   EXPECT_EQ(" char ", v[2]);
@@ -17,7 +17,7 @@ TEST(StringOperations, SplitByChar) {
 TEST(StringOperations, SplitByString) {
   std::vector<std::string> v;
   mkn::kul::String::SPLIT("split - by - char - dash", "-", v);
-  EXPECT_EQ((size_t)4, v.size());
+  EXPECT_EQ((std::size_t)4, v.size());
   EXPECT_EQ("split ", v[0]);
   EXPECT_EQ(" by ", v[1]);
   EXPECT_EQ(" char ", v[2]);
@@ -27,10 +27,26 @@ TEST(StringOperations, SplitByString) {
 TEST(StringOperations, SplitByEscapedChar) {
   std::vector<std::string> v;
   mkn::kul::String::ESC_SPLIT("split \\- by - char - dash", '-', v);
-  EXPECT_EQ((size_t)3, v.size());
+  EXPECT_EQ((std::size_t)3, v.size());
   EXPECT_EQ("split - by ", v[0]);
   EXPECT_EQ(" char ", v[1]);
   EXPECT_EQ(" dash", v[2]);
+}
+
+TEST(StringOperations, Words) {  // as written: nothing converted
+  using mkn::kul::String;
+  using V = std::vector<std::string>;
+  EXPECT_EQ(String::WORDS(""), V{});
+  EXPECT_EQ(String::WORDS(" \t\n "), V{});
+  EXPECT_EQ(String::WORDS("a  b\tc\r\nd"), (V{"a", "b", "c", "d"}));
+  EXPECT_EQ(String::WORDS("\"lib dir\" plain 'x y' \"\""), (V{"lib dir", "plain", "x y"}));
+  EXPECT_EQ(String::WORDS("lib\\ dir"), V{"lib dir"});
+  EXPECT_EQ(String::WORDS("C:\\SDK\\lib src/(.*)\\.cpp"), (V{"C:\\SDK\\lib", "src/(.*)\\.cpp"}));
+  EXPECT_EQ(String::WORDS("mkn.kul{master}&./a/b https://github.com/mkn/mkn.kul"),
+            (V{"mkn.kul{master}&./a/b", "https://github.com/mkn/mkn.kul"}));
+  EXPECT_EQ(String::WORDS("'a\\ b' \"c\\\\d\""), (V{"a\\ b", "c\\\\d"}));  // literal in quotes
+  EXPECT_EQ(String::WORDS("pre\"mid dle\"post"), V{"premid dlepost"});
+  EXPECT_THROW(String::WORDS("'open"), mkn::kul::StringException);
 }
 
 TEST(StringOperations, Trim) {
