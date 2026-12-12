@@ -171,7 +171,9 @@ class NestedSpanLayout {
 
 // the leaves of a nested span set, trivially copyable: pointers into memory the caller keeps (a
 //  NestedSpanSet's layout and bases, or arrays of its own, e.g. in device memory, refilled as the
-//  leaves change), nothing allocated. Leaf i: bases[groups[i]] + offsets[i], sizes[i] values
+//  leaves change), nothing allocated. Offsets and sizes count items of scale values (e.g. bytes
+//  per item over a byte column): leaf i is bases[groups[i]] + offsets[i] * scale, sizes[i] * scale
+//  values
 template <typename T, typename Size_t = std::size_t>
 struct NestedSpanLeaves {
   using value_type = T;
@@ -182,9 +184,10 @@ struct NestedSpanLeaves {
   Size_t const* offsets = nullptr;
   Size_t const* sizes = nullptr;
   std::size_t leaves = 0;
+  Size_t scale = 1;
 
   MKN_KUL_FN_SIG_ALL_RET span_type operator[](std::size_t const i) const {
-    return {bases[groups[i]] + offsets[i], sizes[i]};
+    return {bases[groups[i]] + offsets[i] * scale, static_cast<Size_t>(sizes[i] * scale)};
   }
   MKN_KUL_FN_SIG_ALL_RET std::size_t size() const { return leaves; }
 };
