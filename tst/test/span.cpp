@@ -4,6 +4,8 @@
 
 #include "mkn/kul/span.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -233,6 +235,58 @@ TEST(NestedSpanSet, spansDownAPath) {
 
   std::vector<double> other(10);  // the same layout over another block
   EXPECT_EQ(set.over(other.data()).at(0, 1).data(), other.data() + 5);
+}
+
+TEST(NestedSpanSet, aBlockPerTopLevelNode) {
+  std::vector<double> field0(6), field1(4);  // each field's own allocation
+  mkn::kul::NestedSpanSet<double, 3> const set{{field0.data(), field1.data()}, layout_3()};
+  EXPECT_EQ(set.at(0).data(), field0.data());
+  EXPECT_EQ(set.at(0).size(), 6u);
+  EXPECT_EQ(set.at(1).data(), field1.data());
+  EXPECT_EQ(set.at(0, 1).data(), field0.data() + 5);  // field 0, its second patch
+  EXPECT_EQ(set.at(0, 0, 1).data(), field0.data() + 2);
+  EXPECT_EQ(set.at(1, 0, 0).data(), field1.data());
+  EXPECT_EQ(set.at(1, 0, 0).size(), 4u);
+
+  EXPECT_THROW(
+      (mkn::kul::NestedSpanSet<double, 3>{std::vector<double*>{field0.data()}, layout_3()}),
+      std::invalid_argument);
+}
+
+TEST(NestedSpanSet, aBlockPerTopLevelNodeAligned) {
+  std::vector<double> field0(9), field1(4);  // leaves at 0, 4, 8 in field 0's
+  mkn::kul::NestedSpanSet<double, 3> const set{{field0.data(), field1.data()}, layout_3(4)};
+  EXPECT_EQ(set.at(0, 0, 1).data(), field0.data() + 4);
+  EXPECT_EQ(set.at(0, 1, 0).data(), field0.data() + 8);
+  EXPECT_EQ(set.at(1, 0, 0).data(), field1.data());  // its own block's first, not 12
+}
+
+TEST(NestedSpanSet, aBlockPerTopLevelNodeEmptyNodes) {
+  using Layout = mkn::kul::NestedSpanLayout<2>;
+  auto const layout = std::make_shared<Layout const>(
+      std::array<std::vector<std::size_t>, 1>{std::vector<std::size_t>{1, 0, 2}},
+      std::vector<std::size_t>{3, 1, 2});
+  std::vector<double> a(3), c(3);
+  mkn::kul::NestedSpanSet<double, 2> const set{{a.data(), nullptr, c.data()}, layout};
+  EXPECT_EQ(set.at(1).size(), 0u);
+  EXPECT_EQ(set.at(2, 0).data(), c.data());
+  EXPECT_EQ(set.at(2, 1).data(), c.data() + 1);
+}
+
+TEST(NestedSpanLeaves, theSetsLeavesTriviallyCopyable) {
+  static_assert(std::is_trivially_copyable_v<mkn::kul::NestedSpanLeaves<double>>);
+  std::vector<double> block(10), field0(6), field1(4);
+  mkn::kul::NestedSpanSet<double, 3> const one{block.data(), layout_3()};
+  mkn::kul::NestedSpanSet<double, 3> const own{{field0.data(), field1.data()}, layout_3()};
+  for (auto const* set : {&one, &own}) {
+    auto const leaves = set->leaves();
+    ASSERT_EQ(leaves.size(), 4u);
+    for (std::size_t i = 0; i < leaves.size(); i++) {
+      EXPECT_EQ(leaves[i].data(), set->span(2, i).data());
+      EXPECT_EQ(leaves[i].size(), set->span(2, i).size());
+    }
+  }
+  EXPECT_EQ(own.leaves()[3].data(), field1.data());
 }
 
 TEST(owned_nested_span_set, ownsOrViews) {

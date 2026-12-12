@@ -31,8 +31,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef MKN_KUL_SPAN_NESTED_HPP_
 #define MKN_KUL_SPAN_NESTED_HPP_
 
-// NestedSpanSet: a tree of spans over one block (NestedSpanLayout), owned_nested_span_set its
-//  owning form
+// NestedSpanSet: a tree of spans (NestedSpanLayout) over one block, or a block per top level node
+//  (e.g. a patch's or a tile's own allocation), owned_nested_span_set its owning form.
+//  NestedSpanLeaves: its leaves as plain pointers into memory the caller keeps (kernels' captures)
 
 #include "mkn/kul/span/span.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
@@ -104,6 +105,20 @@ class NestedSpanLayout {
       m_leaf_first[l] = leaf_first;
       below = std::move(leaf_first);
     }
+
+    // top down: each node's top level node, then each leaf's offset from that node's
+    m_group[0].resize(nodes(0));
+    for (std::size_t g = 0; g < nodes(0); g++) m_group[0][g] = g;
+    for (std::size_t l = 1; l < depth; l++) {
+      m_group[l].resize(nodes(l));
+      for (std::size_t i = 0; i < nodes(l - 1); i++) {
+        auto const [lo, hi] = children(l - 1, i);
+        for (std::size_t c = lo; c < hi; c++) m_group[l][c] = m_group[l - 1][i];
+      }
+    }
+    m_leaf_in_group.resize(leaves.size());
+    for (std::size_t j = 0; j < leaves.size(); j++)
+      m_leaf_in_group[j] = m_leaf_offsets[j] - offset(0, m_group[depth - 1][j]);
   }
 
   // the nodes of level l, node i's children (level l + 1) as [first, last)
@@ -128,28 +143,84 @@ class NestedSpanLayout {
   // the block's values the layout takes: the last leaf's end
   MKN_KUL_FN_SIG_ALL_RET Size_t size() const { return m_size; }
 
+  // node i of level l: its top level node, and its offset from that node's (a block per top level
+  //  node: its offset in its block)
+  MKN_KUL_FN_SIG_ALL_RET std::size_t group(std::size_t const l, std::size_t const i) const {
+    return m_group[l][i];
+  }
+  MKN_KUL_FN_SIG_ALL_RET Size_t offset_in_group(std::size_t const l, std::size_t const i) const {
+    return offset(l, i) - offset(0, group(l, i));
+  }
+
+  // per leaf: its top level node, its offset from that node's, its values
+  MKN_KUL_FN_SIG_ALL_RET std::size_t const* leaf_groups() const {
+    return m_group[depth - 1].data();
+  }
+  MKN_KUL_FN_SIG_ALL_RET Size_t const* leaf_offsets_in_group() const {
+    return m_leaf_in_group.data();
+  }
+  MKN_KUL_FN_SIG_ALL_RET Size_t const* leaf_sizes() const { return m_leaf_sizes.data(); }
+
  private:
   std::array<std::vector<std::size_t>, depth - 1> m_first{};   // per level, CSR over the next
   std::array<std::vector<std::size_t>, depth> m_leaf_first{};  // per level, CSR over the leaves
-  std::vector<Size_t> m_leaf_offsets, m_leaf_sizes;
+  std::array<std::vector<std::size_t>, depth> m_group{};       // per level, each node's top one
+  std::vector<Size_t> m_leaf_offsets, m_leaf_sizes, m_leaf_in_group;
   Size_t m_size = 0;
 };
 
-// a NestedSpanLayout over memory owning none of it: base the block's first value
+// the leaves of a nested span set, trivially copyable: pointers into memory the caller keeps (a
+//  NestedSpanSet's layout and bases, or arrays of its own, e.g. in device memory, refilled as the
+//  leaves change), nothing allocated. Leaf i: bases[groups[i]] + offsets[i], sizes[i] values
+template <typename T, typename Size_t = std::size_t>
+struct NestedSpanLeaves {
+  using value_type = T;
+  using span_type = Span<T, Size_t>;
+
+  T* const* bases = nullptr;
+  std::size_t const* groups = nullptr;
+  Size_t const* offsets = nullptr;
+  Size_t const* sizes = nullptr;
+  std::size_t leaves = 0;
+
+  MKN_KUL_FN_SIG_ALL_RET span_type operator[](std::size_t const i) const {
+    return {bases[groups[i]] + offsets[i], sizes[i]};
+  }
+  MKN_KUL_FN_SIG_ALL_RET std::size_t size() const { return leaves; }
+};
+
+// a NestedSpanLayout over memory owning none of it: one block (base its first value), or a block
+//  per top level node (bases, each its node's first value, the node's own at their offsets in it)
 template <typename T, std::size_t depth, typename Size_t = std::size_t>
 class NestedSpanSet {
  public:
   using value_type = T;
   using span_type = Span<T, Size_t>;
   using layout_type = NestedSpanLayout<depth, Size_t>;
+  using leaves_type = NestedSpanLeaves<T, Size_t>;
 
   NestedSpanSet() = default;
   NestedSpanSet(T* const base, std::shared_ptr<layout_type const> layout)
-      : m_base{base}, m_layout{std::move(layout)} {}
+      : m_base{base}, m_layout{std::move(layout)} {
+    m_bases.resize(m_layout->nodes(0));
+    for (std::size_t g = 0; g < m_bases.size(); g++) m_bases[g] = base + m_layout->offset(0, g);
+  }
+  // a braced lone pointer ({p}) is the one block constructor's base: pass a vector for one node
+  NestedSpanSet(std::vector<T*> bases, std::shared_ptr<layout_type const> layout)
+      : m_bases{std::move(bases)}, m_layout{std::move(layout)} {
+    if (m_bases.size() != m_layout->nodes(0))
+      throw std::invalid_argument("NestedSpanSet: one base per top level node");
+    m_base = m_bases.empty() ? nullptr : m_bases[0];
+  }
 
   // node i of level l
   MKN_KUL_FN_SIG_ALL_RET span_type span(std::size_t const l, std::size_t const i) const {
-    return {m_base + m_layout->offset(l, i), m_layout->size(l, i)};
+    return {m_bases[m_layout->group(l, i)] + m_layout->offset_in_group(l, i), m_layout->size(l, i)};
+  }
+  // its leaves over its layout's arrays and its bases: valid while both are
+  MKN_KUL_FN_SIG_ALL_RET leaves_type leaves() const {
+    return {m_bases.data(), m_layout->leaf_groups(), m_layout->leaf_offsets_in_group(),
+            m_layout->leaf_sizes(), m_layout->nodes(depth - 1)};
   }
   // the node down a path: i0 a node of level 0, then each index a child of the one before
   template <typename... I>
@@ -163,17 +234,19 @@ class NestedSpanSet {
     return span(l, i);
   }
 
+  // the block (a block per top level node: the first's)
   MKN_KUL_FN_SIG_ALL_RET T* data() const { return m_base; }
   MKN_KUL_FN_SIG_ALL_RET layout_type const& layout() const { return *m_layout; }
   MKN_KUL_FN_SIG_ALL_RET Size_t size() const {
     return m_layout->size();
   }  // the values the layout takes
 
-  // the same layout over other memory (e.g. a block's copy)
+  // the same layout over other memory (e.g. a block's copy), one block
   NestedSpanSet over(T* const base) const { return {base, m_layout}; }
 
  private:
   T* m_base = nullptr;
+  std::vector<T*> m_bases;  // per top level node
   std::shared_ptr<layout_type const> m_layout;
 };
 
