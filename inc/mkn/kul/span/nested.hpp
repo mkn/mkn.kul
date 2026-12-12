@@ -171,14 +171,15 @@ class NestedSpanLayout {
 
 // the leaves of a nested span set, trivially copyable: pointers into memory the caller keeps (a
 //  NestedSpanSet's layout and bases, or arrays of its own, e.g. in device memory, refilled as the
-//  leaves change), nothing allocated. Offsets and sizes count items of scale values (e.g. bytes
-//  per item over a byte column): leaf i is bases[groups[i]] + offsets[i] * scale, sizes[i] * scale
-//  values
+//  leaves change), nothing allocated. One block (bases null): leaf i at base + offsets[i] * scale;
+//  else a block per top level node, leaf i at bases[groups[i]] + offsets[i] * scale. Offsets and
+//  sizes count items of scale values (e.g. an item's bytes over a byte column)
 template <typename T, typename Size_t = std::size_t>
 struct NestedSpanLeaves {
   using value_type = T;
   using span_type = Span<T, Size_t>;
 
+  T* base = nullptr;
   T* const* bases = nullptr;
   std::size_t const* groups = nullptr;
   Size_t const* offsets = nullptr;
@@ -187,7 +188,8 @@ struct NestedSpanLeaves {
   Size_t scale = 1;
 
   MKN_KUL_FN_SIG_ALL_RET span_type operator[](std::size_t const i) const {
-    return {bases[groups[i]] + offsets[i] * scale, static_cast<Size_t>(sizes[i] * scale)};
+    return {(bases ? bases[groups[i]] : base) + offsets[i] * scale,
+            static_cast<Size_t>(sizes[i] * scale)};
   }
   MKN_KUL_FN_SIG_ALL_RET std::size_t size() const { return leaves; }
 };
@@ -222,8 +224,12 @@ class NestedSpanSet {
   }
   // its leaves over its layout's arrays and its bases: valid while both are
   MKN_KUL_FN_SIG_ALL_RET leaves_type leaves() const {
-    return {m_bases.data(), m_layout->leaf_groups(), m_layout->leaf_offsets_in_group(),
-            m_layout->leaf_sizes(), m_layout->nodes(depth - 1)};
+    return {nullptr,
+            m_bases.data(),
+            m_layout->leaf_groups(),
+            m_layout->leaf_offsets_in_group(),
+            m_layout->leaf_sizes(),
+            m_layout->nodes(depth - 1)};
   }
   // the node down a path: i0 a node of level 0, then each index a child of the one before
   template <typename... I>

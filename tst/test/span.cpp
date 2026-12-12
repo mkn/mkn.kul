@@ -293,9 +293,16 @@ TEST(NestedSpanLeaves, theSetsLeavesTriviallyCopyable) {
   std::array<std::byte*, 2> const byte_bases{reinterpret_cast<std::byte*>(field0.data()),
                                              reinterpret_cast<std::byte*>(field1.data())};
   mkn::kul::NestedSpanLeaves<std::byte> const as_bytes{
-      byte_bases.data(), bytes.groups, bytes.offsets, bytes.sizes, bytes.leaves, 8};
+      nullptr, byte_bases.data(), bytes.groups, bytes.offsets, bytes.sizes, bytes.leaves, 8};
   EXPECT_EQ(as_bytes[2].data(), reinterpret_cast<std::byte*>(field0.data() + 5));
   EXPECT_EQ(as_bytes[1].size(), 3u * 8u);
+
+  // one block: no bases, no groups
+  auto const in_one = one.leaves();
+  std::vector<std::size_t> const absolute{0, 2, 5, 6};
+  mkn::kul::NestedSpanLeaves<double> const one_block{block.data(),    nullptr,      nullptr,
+                                                     absolute.data(), in_one.sizes, 4};
+  for (std::size_t i = 0; i < 4; i++) EXPECT_EQ(one_block[i].data(), one.span(2, i).data());
 }
 
 TEST(owned_nested_span_set, ownsOrViews) {
