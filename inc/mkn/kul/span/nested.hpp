@@ -148,7 +148,7 @@ class NestedSpanLayout {
 template <typename T, typename Size_t = std::size_t>
 struct NestedSpanLeaves {
   using value_type = T;
-  using span_type = Span<T, Size_t>;
+  using span_type = Span<T>;  // scaled: its extent wider than Size_t
 
   T* base = nullptr;
   T* const* bases = nullptr;
@@ -159,8 +159,9 @@ struct NestedSpanLeaves {
   Size_t scale = 1;
 
   MKN_KUL_FN_SIG_ALL_RET span_type operator[](std::size_t const i) const {
-    return {(bases ? bases[groups[i]] : base) + offsets[i] * scale,
-            static_cast<Size_t>(sizes[i] * scale)};
+    auto const n = static_cast<std::size_t>(scale);  // widened first: no wrap in Size_t
+    return {(bases ? bases[groups[i]] : base) + static_cast<std::size_t>(offsets[i]) * n,
+            static_cast<std::size_t>(sizes[i]) * n};
   }
   MKN_KUL_FN_SIG_ALL_RET std::size_t size() const { return leaves; }
 };

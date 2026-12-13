@@ -265,6 +265,14 @@ TEST(NestedSpanLeaves, triviallyCopyableOverOneBlockOrABlockPerGroup) {
       nullptr, byte_bases.data(), groups.data(), offsets.data(), leaves.sizes, 4, 8};
   EXPECT_EQ(as_bytes[2].data(), reinterpret_cast<std::byte*>(tile0.data() + 5));
   EXPECT_EQ(as_bytes[1].size(), 3u * 8u);
+
+  // narrow metadata: 40 items of 8 bytes is 320, past std::uint8_t
+  std::vector<std::byte> wide(400);
+  std::array<std::uint8_t, 1> const at{10}, n{40};
+  mkn::kul::NestedSpanLeaves<std::byte, std::uint8_t> const narrow{
+      wide.data(), nullptr, nullptr, at.data(), n.data(), 1, 8};
+  EXPECT_EQ(narrow[0].data(), wide.data() + 80);
+  EXPECT_EQ(narrow[0].size(), 320u);
 }
 
 TEST(owned_nested_span_set, ownsOrViews) {
