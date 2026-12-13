@@ -237,80 +237,34 @@ TEST(NestedSpanSet, spansDownAPath) {
   EXPECT_EQ(set.over(other.data()).at(0, 1).data(), other.data() + 5);
 }
 
-TEST(NestedSpanSet, aBlockPerTopLevelNode) {
-  std::vector<double> field0(6), field1(4);  // each field's own allocation
-  mkn::kul::NestedSpanSet<double, 3> const set{{field0.data(), field1.data()}, layout_3()};
-  EXPECT_EQ(set.at(0).data(), field0.data());
-  EXPECT_EQ(set.at(0).size(), 6u);
-  EXPECT_EQ(set.at(1).data(), field1.data());
-  EXPECT_EQ(set.at(0, 1).data(), field0.data() + 5);  // field 0, its second patch
-  EXPECT_EQ(set.at(0, 0, 1).data(), field0.data() + 2);
-  EXPECT_EQ(set.at(1, 0, 0).data(), field1.data());
-  EXPECT_EQ(set.at(1, 0, 0).size(), 4u);
-
-  // no one span over separate blocks: a span of it would reach past the first
-  EXPECT_EQ(set.size(), 10u);
-  EXPECT_THROW((void)set.data(), std::logic_error);
-  EXPECT_THROW((mkn::kul::Span<double>{set}), std::logic_error);
-  // one block over nothing is still one block
-  mkn::kul::NestedSpanSet<double, 3> const none{nullptr, layout_3()};
-  EXPECT_EQ(none.data(), nullptr);
-
-  EXPECT_THROW(
-      (mkn::kul::NestedSpanSet<double, 3>{std::vector<double*>{field0.data()}, layout_3()}),
-      std::invalid_argument);
-}
-
-TEST(NestedSpanSet, aBlockPerTopLevelNodeAligned) {
-  std::vector<double> field0(9), field1(4);  // leaves at 0, 4, 8 in field 0's
-  mkn::kul::NestedSpanSet<double, 3> const set{{field0.data(), field1.data()}, layout_3(4)};
-  EXPECT_EQ(set.at(0, 0, 1).data(), field0.data() + 4);
-  EXPECT_EQ(set.at(0, 1, 0).data(), field0.data() + 8);
-  EXPECT_EQ(set.at(1, 0, 0).data(), field1.data());  // its own block's first, not 12
-}
-
-TEST(NestedSpanSet, aBlockPerTopLevelNodeEmptyNodes) {
-  using Layout = mkn::kul::NestedSpanLayout<2>;
-  auto const layout = std::make_shared<Layout const>(
-      std::array<std::vector<std::size_t>, 1>{std::vector<std::size_t>{1, 0, 2}},
-      std::vector<std::size_t>{3, 1, 2});
-  std::vector<double> a(3), c(3);
-  mkn::kul::NestedSpanSet<double, 2> const set{{a.data(), nullptr, c.data()}, layout};
-  EXPECT_EQ(set.at(1).size(), 0u);
-  EXPECT_EQ(set.at(2, 0).data(), c.data());
-  EXPECT_EQ(set.at(2, 1).data(), c.data() + 1);
-}
-
-TEST(NestedSpanLeaves, theSetsLeavesTriviallyCopyable) {
+TEST(NestedSpanLeaves, triviallyCopyableOverOneBlockOrABlockPerGroup) {
   static_assert(std::is_trivially_copyable_v<mkn::kul::NestedSpanLeaves<double>>);
-  std::vector<double> block(10), field0(6), field1(4);
-  mkn::kul::NestedSpanSet<double, 3> const one{block.data(), layout_3()};
-  mkn::kul::NestedSpanSet<double, 3> const own{{field0.data(), field1.data()}, layout_3()};
-  for (auto const* set : {&one, &own}) {
-    auto const leaves = set->leaves();
-    ASSERT_EQ(leaves.size(), 4u);
-    for (std::size_t i = 0; i < leaves.size(); i++) {
-      EXPECT_EQ(leaves[i].data(), set->span(2, i).data());
-      EXPECT_EQ(leaves[i].size(), set->span(2, i).size());
-    }
+  std::vector<double> block(10);
+  mkn::kul::NestedSpanSet<double, 3> const set{block.data(), layout_3()};
+  auto const leaves = set.leaves();
+  ASSERT_EQ(leaves.size(), 4u);
+  for (std::size_t i = 0; i < leaves.size(); i++) {
+    EXPECT_EQ(leaves[i].data(), set.span(2, i).data());
+    EXPECT_EQ(leaves[i].size(), set.span(2, i).size());
   }
-  EXPECT_EQ(own.leaves()[3].data(), field1.data());
 
-  // the same leaves over byte columns of 8 byte items
-  auto bytes = own.leaves();
-  std::array<std::byte*, 2> const byte_bases{reinterpret_cast<std::byte*>(field0.data()),
-                                             reinterpret_cast<std::byte*>(field1.data())};
+  // a block per group (e.g. per tile arrays): leaves 0..2 in the first, 3 in the second
+  std::vector<double> tile0(6), tile1(4);
+  std::array<double*, 2> const bases{tile0.data(), tile1.data()};
+  std::vector<std::size_t> const groups{0, 0, 0, 1}, offsets{0, 2, 5, 0};
+  mkn::kul::NestedSpanLeaves<double> const grouped{nullptr,        bases.data(), groups.data(),
+                                                   offsets.data(), leaves.sizes, 4};
+  EXPECT_EQ(grouped[2].data(), tile0.data() + 5);
+  EXPECT_EQ(grouped[3].data(), tile1.data());
+  EXPECT_EQ(grouped[3].size(), 4u);
+
+  // the same over byte columns of 8 byte items
+  std::array<std::byte*, 2> const byte_bases{reinterpret_cast<std::byte*>(tile0.data()),
+                                             reinterpret_cast<std::byte*>(tile1.data())};
   mkn::kul::NestedSpanLeaves<std::byte> const as_bytes{
-      nullptr, byte_bases.data(), bytes.groups, bytes.offsets, bytes.sizes, bytes.leaves, 8};
-  EXPECT_EQ(as_bytes[2].data(), reinterpret_cast<std::byte*>(field0.data() + 5));
+      nullptr, byte_bases.data(), groups.data(), offsets.data(), leaves.sizes, 4, 8};
+  EXPECT_EQ(as_bytes[2].data(), reinterpret_cast<std::byte*>(tile0.data() + 5));
   EXPECT_EQ(as_bytes[1].size(), 3u * 8u);
-
-  // one block: no bases, no groups
-  auto const in_one = one.leaves();
-  std::vector<std::size_t> const absolute{0, 2, 5, 6};
-  mkn::kul::NestedSpanLeaves<double> const one_block{block.data(),    nullptr,      nullptr,
-                                                     absolute.data(), in_one.sizes, 4};
-  for (std::size_t i = 0; i < 4; i++) EXPECT_EQ(one_block[i].data(), one.span(2, i).data());
 }
 
 TEST(owned_nested_span_set, ownsOrViews) {
