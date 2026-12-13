@@ -4,6 +4,8 @@
 
 #include "mkn/kul/span.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -233,6 +235,44 @@ TEST(NestedSpanSet, spansDownAPath) {
 
   std::vector<double> other(10);  // the same layout over another block
   EXPECT_EQ(set.over(other.data()).at(0, 1).data(), other.data() + 5);
+}
+
+TEST(NestedSpanLeaves, triviallyCopyableOverOneBlockOrABlockPerGroup) {
+  static_assert(std::is_trivially_copyable_v<mkn::kul::NestedSpanLeaves<double>>);
+  std::vector<double> block(10);
+  mkn::kul::NestedSpanSet<double, 3> const set{block.data(), layout_3()};
+  auto const leaves = set.leaves();
+  ASSERT_EQ(leaves.size(), 4u);
+  for (std::size_t i = 0; i < leaves.size(); i++) {
+    EXPECT_EQ(leaves[i].data(), set.span(2, i).data());
+    EXPECT_EQ(leaves[i].size(), set.span(2, i).size());
+  }
+
+  // a block per group (e.g. per tile arrays): leaves 0..2 in the first, 3 in the second
+  std::vector<double> tile0(6), tile1(4);
+  std::array<double*, 2> const bases{tile0.data(), tile1.data()};
+  std::vector<std::size_t> const groups{0, 0, 0, 1}, offsets{0, 2, 5, 0};
+  mkn::kul::NestedSpanLeaves<double> const grouped{nullptr,        bases.data(), groups.data(),
+                                                   offsets.data(), leaves.sizes, 4};
+  EXPECT_EQ(grouped[2].data(), tile0.data() + 5);
+  EXPECT_EQ(grouped[3].data(), tile1.data());
+  EXPECT_EQ(grouped[3].size(), 4u);
+
+  // the same over byte columns of 8 byte items
+  std::array<std::byte*, 2> const byte_bases{reinterpret_cast<std::byte*>(tile0.data()),
+                                             reinterpret_cast<std::byte*>(tile1.data())};
+  mkn::kul::NestedSpanLeaves<std::byte> const as_bytes{
+      nullptr, byte_bases.data(), groups.data(), offsets.data(), leaves.sizes, 4, 8};
+  EXPECT_EQ(as_bytes[2].data(), reinterpret_cast<std::byte*>(tile0.data() + 5));
+  EXPECT_EQ(as_bytes[1].size(), 3u * 8u);
+
+  // narrow metadata: 40 items of 8 bytes is 320, past std::uint8_t
+  std::vector<std::byte> wide(400);
+  std::array<std::uint8_t, 1> const at{10}, n{40};
+  mkn::kul::NestedSpanLeaves<std::byte, std::uint8_t> const narrow{
+      wide.data(), nullptr, nullptr, at.data(), n.data(), 1, 8};
+  EXPECT_EQ(narrow[0].data(), wide.data() + 80);
+  EXPECT_EQ(narrow[0].size(), 320u);
 }
 
 TEST(owned_nested_span_set, ownsOrViews) {
