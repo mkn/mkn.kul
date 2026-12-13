@@ -212,10 +212,9 @@ class NestedSpanSet {
   }
   // a braced lone pointer ({p}) is the one block constructor's base: pass a vector for one node
   NestedSpanSet(std::vector<T*> bases, std::shared_ptr<layout_type const> layout)
-      : m_bases{std::move(bases)}, m_layout{std::move(layout)} {
+      : m_one_block{false}, m_bases{std::move(bases)}, m_layout{std::move(layout)} {
     if (m_bases.size() != m_layout->nodes(0))
       throw std::invalid_argument("NestedSpanSet: one base per top level node");
-    m_base = m_bases.empty() ? nullptr : m_bases[0];
   }
 
   // node i of level l
@@ -243,8 +242,13 @@ class NestedSpanSet {
     return span(l, i);
   }
 
-  // the block (a block per top level node: the first's)
-  MKN_KUL_FN_SIG_ALL_RET T* data() const { return m_base; }
+  // the block: a block per top level node is no one span (data() of such a set throws, so a span
+  //  of it, e.g. Span{set}, cannot reach past the first block)
+  MKN_KUL_FN_SIG_RET T* data() const {
+    if (!m_one_block)
+      throw std::logic_error("NestedSpanSet: a block per top level node, no one block");
+    return m_base;
+  }
   MKN_KUL_FN_SIG_ALL_RET layout_type const& layout() const { return *m_layout; }
   MKN_KUL_FN_SIG_ALL_RET Size_t size() const {
     return m_layout->size();
@@ -255,6 +259,7 @@ class NestedSpanSet {
 
  private:
   T* m_base = nullptr;
+  bool m_one_block = true;  // false: a block per top level node
   std::vector<T*> m_bases;  // per top level node
   std::shared_ptr<layout_type const> m_layout;
 };

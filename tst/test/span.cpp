@@ -248,6 +248,14 @@ TEST(NestedSpanSet, aBlockPerTopLevelNode) {
   EXPECT_EQ(set.at(1, 0, 0).data(), field1.data());
   EXPECT_EQ(set.at(1, 0, 0).size(), 4u);
 
+  // no one span over separate blocks: a span of it would reach past the first
+  EXPECT_EQ(set.size(), 10u);
+  EXPECT_THROW((void)set.data(), std::logic_error);
+  EXPECT_THROW((mkn::kul::Span<double>{set}), std::logic_error);
+  // one block over nothing is still one block
+  mkn::kul::NestedSpanSet<double, 3> const none{nullptr, layout_3()};
+  EXPECT_EQ(none.data(), nullptr);
+
   EXPECT_THROW(
       (mkn::kul::NestedSpanSet<double, 3>{std::vector<double*>{field0.data()}, layout_3()}),
       std::invalid_argument);
