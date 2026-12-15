@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
 
+#include <limits>
 #include <type_traits>
 
 namespace mkn::kul {
@@ -46,6 +47,34 @@ MKN_KUL_FN_SIG_ALL_RET constexpr bool diff_sign_int_equals(SignedInt const& i0,
   static_assert(sizeof(UnsignedInt) >= sizeof(SignedInt), "Bad int comparison!");
   if (i0 < 0) return false;
   return static_cast<UnsignedInt>(i0) == i1;
+}
+
+namespace detail {
+// add_overflows without the compiler's builtin: checked against T's limits first, the sum done
+//  unsigned (no signed overflow)
+template <typename T>
+MKN_KUL_FN_SIG_ALL_RET constexpr bool add_overflows_checked(T const a, T const b, T& out) {
+  using U = std::make_unsigned_t<T>;
+  out = static_cast<T>(static_cast<U>(a) + static_cast<U>(b));
+  if constexpr (std::is_unsigned_v<T>)
+    return out < a;
+  else
+    return b > 0 ? a > (std::numeric_limits<T>::max)() - b
+                 : a < (std::numeric_limits<T>::min)() - b;
+}
+}  // namespace detail
+
+// out = a + b, true if that overflows T (out then wrapped). The compiler's __builtin_add_overflow
+//  on the host with GCC or Clang, else detail::add_overflows_checked (MSVC, device code)
+template <typename T>
+MKN_KUL_FN_SIG_ALL_RET constexpr bool add_overflows(T const a, T const b, T& out) {
+  static_assert(std::is_integral_v<T> && !std::is_same_v<T, bool>);
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__CUDA_ARCH__) && \
+    !defined(__HIP_DEVICE_COMPILE__)
+  return __builtin_add_overflow(a, b, &out);
+#else
+  return detail::add_overflows_checked(a, b, out);
+#endif
 }
 
 // equality of ints of any signedness, see diff_sign_int_equals
