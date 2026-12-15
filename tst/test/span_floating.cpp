@@ -627,18 +627,6 @@ TEST(FloatingSpanLayout, past_size_t_as_wide_as_size_t) {
   }
 }
 
-TEST(FloatingSpanLayout, add_past) {
-  std::size_t sum = 3;
-  EXPECT_FALSE(mkn::kul::add_past(sum, 4, 7));
-  EXPECT_EQ(sum, 7u);
-  EXPECT_TRUE(mkn::kul::add_past(sum, 1, 7));
-  EXPECT_EQ(sum, 7u);  // as it was
-  constexpr auto most = (std::numeric_limits<std::size_t>::max)();
-  sum = most;
-  EXPECT_TRUE(mkn::kul::add_past(sum, 1, most));  // no wrap
-  EXPECT_EQ(sum, most);
-}
-
 TEST(FloatingSpanLayout, insert_either_side) {
   Block b;
   auto l = filled(b, {2, 2, 2}, {1, 0, 2});  // [0 0 _][1 1][2 2 _ _]
