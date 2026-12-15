@@ -92,6 +92,15 @@ MKN_KUL_FN_SIG_ALL_RET constexpr std::array<std::size_t, 2> split_arrivals(std::
   return {h, t};
 }
 
+// sum += term unless that passes most (sum within most): then true, sum as it was. The sum never
+//  wraps, most std::size_t's own max included (a Size_t as wide as std::size_t)
+MKN_KUL_FN_SIG_ALL_RET constexpr bool add_past(std::size_t& sum, std::size_t const term,
+                                               std::size_t const most) {
+  if (term > most - sum) return true;
+  sum += term;
+  return false;
+}
+
 // count values from slot from to slot to: within a block (a slide), or from the old block into
 //  the new one (a layout)
 template <typename Size_t = std::uint32_t>
@@ -261,12 +270,15 @@ struct FloatingSpanHostOps {
   //  every span checked before any changes: a throw leaves them as they were)
   static void fold_reservations_(FloatingSpanState<Size_t>& state) {
     auto const& v = state.view;
-    auto const folded = [&](std::size_t const c) {
+    auto const folded = [&](std::size_t const c) {  // checked first: no wrap
       return std::size_t{state.arrivals[c]} + v.head[c] + v.tail[c];
     };
-    for (std::size_t c = 0; c < v.spans; ++c)
-      if (folded(c) > std::size_t{(std::numeric_limits<Size_t>::max)()})
+    constexpr std::size_t most = (std::numeric_limits<Size_t>::max)();
+    for (std::size_t c = 0; c < v.spans; ++c) {
+      std::size_t sum = state.arrivals[c];
+      if (add_past(sum, v.head[c], most) || add_past(sum, v.tail[c], most))
         throw std::length_error("FloatingSpanLayout::reserve: arrivals past Size_t");
+    }
     for (std::size_t c = 0; c < v.spans; ++c) state.arrivals[c] = static_cast<Size_t>(folded(c));
     zero(v.head, v.spans);
     zero(v.tail, v.spans);
@@ -714,13 +726,14 @@ void FloatingSpanHostOps<Size_t>::layout(FloatingSpanState<Size_t>& state, Size_
   };
   // checked before anything changes: every place within what Size_t holds (throws
   //  std::length_error), the moves' memory taken (one per span at most): a failure leaves the
-  //  layout as it was
+  //  layout as it was. Summed term by term: no sum wraps, room(k)'s after it neither
   std::size_t end = 0;
-  for (std::size_t k = 0; k < v.spans; ++k) {
-    end += v.sizes[k] + room(k) + (gaps ? std::size_t{gaps[k]} : 0);
-    if (end > std::size_t{(std::numeric_limits<Size_t>::max)()})
+  constexpr std::size_t most = (std::numeric_limits<Size_t>::max)();
+  for (std::size_t k = 0; k < v.spans; ++k)
+    if (add_past(end, v.sizes[k], most) || add_past(end, arrivals[k], most) ||
+        add_past(end, v.head[k], most) || add_past(end, v.tail[k], most) ||
+        (gaps && add_past(end, gaps[k], most)))
       throw std::length_error("FloatingSpanLayout::layout: the block past Size_t");
-  }
   moves.reserve(moves.size() + v.spans);
   if (state.placement == FloatingSpanPlacement::regions) {
     std::size_t pos = 0;
