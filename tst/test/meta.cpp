@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 static_assert(mkn::kul::all_are<int>(1, 2));
@@ -30,6 +31,21 @@ static_assert(mkn::kul::all_in(1, 1, 1) && !mkn::kul::all_in(1, 1, 2));
 static_assert(mkn::kul::any_in(2, 1, 2) && !mkn::kul::any_in(3, 1, 2));
 static_assert(mkn::kul::int_equals(1, 1u) && !mkn::kul::int_equals(-1, 4294967295u));
 static_assert(mkn::kul::int_equals(std::int64_t{3}, 3));
+
+// add_overflows at the limits, signed and unsigned, as a constant expression (the builtin's and
+//  the checked one's)
+template <typename T>
+constexpr bool overflows(T const a, T const b, bool const checked = false) {
+  T out{};
+  return checked ? mkn::kul::detail::add_overflows_checked(a, b, out)
+                 : mkn::kul::add_overflows(a, b, out);
+}
+static_assert(overflows(std::uint64_t{UINT64_MAX}, std::uint64_t{1}));
+static_assert(!overflows(std::uint64_t{UINT64_MAX - 1}, std::uint64_t{1}));
+static_assert(overflows(std::int64_t{INT64_MAX}, std::int64_t{1}, true));
+static_assert(overflows(std::int64_t{INT64_MIN}, std::int64_t{-1}, true));
+static_assert(!overflows(std::int64_t{INT64_MIN}, std::int64_t{INT64_MAX}, true));
+static_assert(overflows(std::uint64_t{UINT64_MAX}, std::uint64_t{UINT64_MAX}, true));
 
 TEST(Meta, deref_aggregate) {
   int i = 1;
@@ -100,4 +116,26 @@ TEST(Constexprifier, lift) {
   EXPECT_EQ(seen, 1);
   mkn::kul::Constexprifier{false}([&]<bool b>() { seen = b ? 3 : 4; });
   EXPECT_EQ(seen, 4);
+}
+
+// add_overflows and its checked fallback against wide arithmetic: every pair of 8 bit ints, the
+//  sum when there is no overflow
+template <typename T>
+void every_8_bit_sum() {
+  constexpr int lo = (std::numeric_limits<T>::min)(), hi = (std::numeric_limits<T>::max)();
+  for (int a = lo; a <= hi; ++a)
+    for (int b = lo; b <= hi; ++b) {
+      T out{}, checked{};
+      bool const over = a + b < lo || a + b > hi;
+      ASSERT_EQ(mkn::kul::add_overflows(T(a), T(b), out), over);
+      ASSERT_EQ(mkn::kul::detail::add_overflows_checked(T(a), T(b), checked), over);
+      if (!over) {
+        ASSERT_EQ(out, T(a + b));
+      }
+      ASSERT_EQ(checked, out);  // wrapped alike when over
+    }
+}
+TEST(Int, add_overflows) {
+  every_8_bit_sum<std::int8_t>();
+  every_8_bit_sum<std::uint8_t>();
 }

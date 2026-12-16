@@ -56,6 +56,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  the memory, or given: elsewhere (a kernel, a stream) or nothing
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/int.hpp"
 #include "mkn/kul/meta.hpp"
 #include "mkn/kul/dao/fn.hpp"
 
@@ -261,13 +262,20 @@ struct FloatingSpanHostOps {
   //  every span checked before any changes: a throw leaves them as they were)
   static void fold_reservations_(FloatingSpanState<Size_t>& state) {
     auto const& v = state.view;
-    auto const folded = [&](std::size_t const c) {
-      return std::size_t{state.arrivals[c]} + v.head[c] + v.tail[c];
+    // span c's arrivals and unclaimed reservations into sum, false past Size_t (summed in Size_t:
+    //  past it is an overflow, whatever its width)
+    auto const fold = [&](std::size_t const c, Size_t& sum) {
+      return !add_overflows(state.arrivals[c], v.head[c], sum) &&
+             !add_overflows(sum, v.tail[c], sum);
     };
+    Size_t sum = 0;
     for (std::size_t c = 0; c < v.spans; ++c)
-      if (folded(c) > std::size_t{(std::numeric_limits<Size_t>::max)()})
+      if (!fold(c, sum))
         throw std::length_error("FloatingSpanLayout::reserve: arrivals past Size_t");
-    for (std::size_t c = 0; c < v.spans; ++c) state.arrivals[c] = static_cast<Size_t>(folded(c));
+    for (std::size_t c = 0; c < v.spans; ++c) {
+      fold(c, sum);
+      state.arrivals[c] = sum;
+    }
     zero(v.head, v.spans);
     zero(v.tail, v.spans);
   }
@@ -714,13 +722,13 @@ void FloatingSpanHostOps<Size_t>::layout(FloatingSpanState<Size_t>& state, Size_
   };
   // checked before anything changes: every place within what Size_t holds (throws
   //  std::length_error), the moves' memory taken (one per span at most): a failure leaves the
-  //  layout as it was
-  std::size_t end = 0;
-  for (std::size_t k = 0; k < v.spans; ++k) {
-    end += v.sizes[k] + room(k) + (gaps ? std::size_t{gaps[k]} : 0);
-    if (end > std::size_t{(std::numeric_limits<Size_t>::max)()})
+  //  layout as it was. Summed in Size_t: past it is an overflow, room(k)'s after it within it
+  Size_t end = 0;
+  for (std::size_t k = 0; k < v.spans; ++k)
+    if (add_overflows(end, v.sizes[k], end) || add_overflows(end, arrivals[k], end) ||
+        add_overflows(end, v.head[k], end) || add_overflows(end, v.tail[k], end) ||
+        (gaps && add_overflows(end, gaps[k], end)))
       throw std::length_error("FloatingSpanLayout::layout: the block past Size_t");
-  }
   moves.reserve(moves.size() + v.spans);
   if (state.placement == FloatingSpanPlacement::regions) {
     std::size_t pos = 0;

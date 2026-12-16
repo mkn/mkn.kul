@@ -607,6 +607,26 @@ TEST(FloatingSpanLayout, fold_throws_unchanged) {
   EXPECT_EQ(l.state().arrivals[0], 1u);
 }
 
+// a Size_t as wide as std::size_t: a reservation unclaimed and as many arrivals as expect takes,
+//  their sum past Size_t though it would wrap std::size_t. The reserve and the layout throw, the
+//  layout as it was
+TEST(FloatingSpanLayout, past_size_t_as_wide_as_size_t) {
+  auto constexpr most = (std::numeric_limits<std::uint64_t>::max)();
+  for (auto const placement : {Placement::packed, Placement::regions}) {
+    mkn::kul::FloatingSpanLayout<std::uint64_t> l(1, {}, placement);
+    l.expect(0, 1);
+    std::ignore = l.layout();
+    l.expect(0, most);
+    auto const capacity = l.capacity();
+    decltype(l)::Moves slides;
+    EXPECT_THROW(std::ignore = l.reserve(slides), std::length_error);
+    EXPECT_THROW(std::ignore = l.layout(), std::length_error);
+    EXPECT_EQ(l.state().arrivals[0], most);
+    EXPECT_EQ(l.head_room(0) + l.tail_room(0), 1u);
+    EXPECT_EQ(l.capacity(), capacity);
+  }
+}
+
 TEST(FloatingSpanLayout, insert_either_side) {
   Block b;
   auto l = filled(b, {2, 2, 2}, {1, 0, 2});  // [0 0 _][1 1][2 2 _ _]
