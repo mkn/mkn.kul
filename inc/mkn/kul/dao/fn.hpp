@@ -35,18 +35,21 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  made on the fly; without the rest of dao.hpp (strings, variants, text conversion)
 
 // what the macro expands to uses, there: exported to where it is used
-#include <type_traits>  // IWYU pragma: export
-#include <utility>      // IWYU pragma: export
+#include "mkn/kul/lang/cpp/compiler/def/warning.hpp"  // IWYU pragma: export
+#include <type_traits>                                // IWYU pragma: export
+#include <utility>                                    // IWYU pragma: export
 
-// a DAO of DAOs filled from its leaves, flat (brace elision): clang's -Wmissing-braces flags it.
-//  Around code filling one so (MKN_KUL_DAO_FN's overload, a forwarding constructor)
-#if defined(__clang__)
-#define MKN_KUL_DAO_ELISION_BEGIN \
-  _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wmissing-braces\"")
-#define MKN_KUL_DAO_ELISION_END _Pragma("clang diagnostic pop")
-#else
+// a DAO of DAOs filled from its leaves, flat (brace elision): -Wmissing-braces flags it (clang's
+//  -Wall, gcc's when asked for; MSVC has no such warning). Around code filling one so
+//  (MKN_KUL_DAO_FN's overload, a forwarding constructor)
+#if defined(_MSC_VER) && !defined(__clang__)
 #define MKN_KUL_DAO_ELISION_BEGIN
 #define MKN_KUL_DAO_ELISION_END
+#else
+// clang-format off
+#define MKN_KUL_DAO_ELISION_BEGIN MKN_KUL_DISABLE_WARNING(missing-braces, missing-braces, 0)
+#define MKN_KUL_DAO_ELISION_END MKN_KUL_ENABLE_WARNING(missing-braces, missing-braces, 0)
+// clang-format on
 #endif
 
 // fn(Dao const&) also callable as fn(args...), for templates where `{args...}` can't be deduced:

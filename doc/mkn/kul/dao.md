@@ -74,10 +74,11 @@ return type with any attributes and specifiers (`[[nodiscard]] int`, `constexpr 
   deduction guides): it cannot be parenthesised in the macro.
 - The overload is not used when the first argument already is a `Dao`.
 - A DAO of DAOs takes its leaves flat, the nodes filled by brace elision: `fn(Placed const&)` with
-  `Placed{Extent x, y; int extra}` is callable as `fn(0, 2, 0, 3)`. Clang's `-Wmissing-braces`
-  flags elision: the overload is written between `MKN_KUL_DAO_ELISION_BEGIN` and
-  `MKN_KUL_DAO_ELISION_END`, which silence it, as other code filling a DAO flat can be (a
-  forwarding constructor).
+  `Placed{Extent x, y; int extra}` is callable as `fn(0, 2, 0, 3)`. `-Wmissing-braces` (clang's
+  `-Wall`, gcc's when enabled) flags elision: the overload is written between
+  `MKN_KUL_DAO_ELISION_BEGIN` and `MKN_KUL_DAO_ELISION_END` (`MKN_KUL_DISABLE_WARNING`,
+  `lang/cpp/compiler/def/warning.hpp`), which silence it, as other code filling a DAO flat can be
+  (a forwarding constructor).
 
 ## Reading: `mkn/kul/dao/yaml.hpp`
 
