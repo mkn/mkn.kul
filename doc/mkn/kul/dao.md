@@ -62,16 +62,23 @@ A function takes the view, `void compile(CompileDAO_crt dao)`, and is called wit
 also converts to `dao::ref`, a const one does not compile. A view converts to `dao::val` as an
 owning copy.
 
-## `MKN_KUL_DAO_FN`, `MKN_KUL_DAO_RET_FN`
+## `MKN_KUL_DAO_FN` (`mkn/kul/dao/fn.hpp`)
 
-For a function template, where `{args...}` cannot be deduced: `MKN_KUL_DAO_FN(spec, fn, Dao)` writes
-`spec auto fn(first, args...)`, which builds `Dao{args...}` and calls `fn(Dao const&)`.
-`MKN_KUL_DAO_RET_FN` is the same, `[[nodiscard]]`; `fn` returning `void` is a compile error.
+For a function template, where `{args...}` cannot be deduced: `MKN_KUL_DAO_FN(ret, fn, Dao)` writes
+`ret fn(first, args...)`, which builds `Dao{args...}` and calls `fn(Dao const&)`. `ret` is the
+return type with any attributes and specifiers (`[[nodiscard]] int`, `constexpr void`);
+`decltype(auto)` returns what `fn` returns, a reference as one.
 
 - `Dao{args...}` is aggregate initialization: the members in order, missing trailing ones defaulted.
-- `Dao` may be a template name, its arguments deduced from the braces (C++20 aggregate deduction):
-  it cannot be parenthesised in the macro.
+- `Dao` may be a template name, its arguments deduced from the braces (C++20 aggregate deduction, or
+  deduction guides): it cannot be parenthesised in the macro.
 - The overload is not used when the first argument already is a `Dao`.
+- A DAO of DAOs takes its leaves flat, the nodes filled by brace elision: `fn(Placed const&)` with
+  `Placed{Extent x, y; int extra}` is callable as `fn(0, 2, 0, 3)`. `-Wmissing-braces` (clang's
+  `-Wall`, gcc's when enabled) flags elision: the overload is written between
+  `MKN_KUL_DAO_ELISION_BEGIN` and `MKN_KUL_DAO_ELISION_END` (`MKN_KUL_DISABLE_WARNING`,
+  `lang/cpp/compiler/def/warning.hpp`), which silence it, as other code filling a DAO flat can be
+  (a forwarding constructor).
 
 ## Reading: `mkn/kul/dao/yaml.hpp`
 

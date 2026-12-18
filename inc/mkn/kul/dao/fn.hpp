@@ -35,21 +35,38 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  made on the fly; without the rest of dao.hpp (strings, variants, text conversion)
 
 // what the macro expands to uses, there: exported to where it is used
-#include <type_traits>  // IWYU pragma: export
-#include <utility>      // IWYU pragma: export
+#include "mkn/kul/lang/cpp/compiler/def/warning.hpp"  // IWYU pragma: export
+#include <type_traits>                                // IWYU pragma: export
+#include <utility>                                    // IWYU pragma: export
+
+// a DAO of DAOs filled from its leaves, flat (brace elision): -Wmissing-braces flags it (clang's
+//  -Wall, gcc's when asked for; MSVC has no such warning). Around code filling one so
+//  (MKN_KUL_DAO_FN's overload, a forwarding constructor)
+#if defined(_MSC_VER) && !defined(__clang__)
+#define MKN_KUL_DAO_ELISION_BEGIN
+#define MKN_KUL_DAO_ELISION_END
+#else
+// clang-format off
+#define MKN_KUL_DAO_ELISION_BEGIN MKN_KUL_DISABLE_WARNING(missing-braces, missing-braces, 0)
+#define MKN_KUL_DAO_ELISION_END MKN_KUL_ENABLE_WARNING(missing-braces, missing-braces, 0)
+// clang-format on
+#endif
 
 // fn(Dao const&) also callable as fn(args...), for templates where `{args...}` can't be deduced:
 //  Dao is a template name deduced from the braces, it cannot be parenthesised. ret: the return
-//  type with any attributes and specifiers ([[nodiscard]] int, constexpr void)
+//  type with any attributes and specifiers ([[nodiscard]] int, constexpr void; decltype(auto)
+//  returns what fn returns, a reference as one). A nested DAO takes its leaves flat
 // NOLINTBEGIN(bugprone-macro-parentheses)
 #define MKN_KUL_DAO_FN(ret, fn, Dao)                                                             \
+  MKN_KUL_DAO_ELISION_BEGIN                                                                      \
   ret fn(auto&& first, auto&&... args)                                                           \
     requires(not std::is_same_v<std::decay_t<decltype(first)>,                                   \
                                 decltype(Dao{std::forward<decltype(first)>(first),               \
                                              std::forward<decltype(args)>(args)...})>)           \
   {                                                                                              \
     return fn(Dao{std::forward<decltype(first)>(first), std::forward<decltype(args)>(args)...}); \
-  }
+  }                                                                                              \
+  MKN_KUL_DAO_ELISION_END
 // NOLINTEND(bugprone-macro-parentheses)
 
 #endif  // MKN_KUL_DAO_FN_HPP_
