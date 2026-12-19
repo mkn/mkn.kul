@@ -67,11 +67,19 @@ compiler and target. `__FLT16_MANT_DIG__` is predefined by gcc and clang where t
 | MSVC | no | no | no |
 | nvcc (13.5) | host code only (the macro is the host compiler's); device code refuses it, so no kul precision type of it (their functions are host + device) | | no; `__half`, `__nv_bfloat16` (`cuda_fp16.h`, `cuda_bf16.h`) instead, no `std::numeric_limits` |
 
+`mkn/kul/lang/cpp/compiler/def/half.hpp` (included by `precision.hpp`) names the compiler's own
+types where the table has them: `mkn::kul::float16` (`_Float16`) with `MKN_KUL_HAVE_FLOAT16`,
+`mkn::kul::bfloat16` (`__bf16`) with `MKN_KUL_HAVE_BFLOAT16`, each macro 1 where the type is
+declared and 0 where not (defined 0 before including mkn.kul: not declared). clang's `__bf16` has
+no macro: detected from clang 17 on x86-64, AArch64 and NVPTX / AMDGPU device code, not on Apple
+clang. Under nvcc both are the host compiler's, for host code only.
+
 How each reaches `RealBits<Real>::digits`:
 
 - `std::float16_t` / `std::bfloat16_t`: `std::numeric_limits` (gcc's C++23 specialises it);
   `std::float16_t` is `_Float16` there
-- `_Float16`: `__FLT16_MANT_DIG__` (no `std::numeric_limits` for it before C++23)
+- `mkn::kul::float16`: `__FLT16_MANT_DIG__`, `mkn::kul::bfloat16`: 8 (no `std::numeric_limits`
+  for them before C++23)
 - library halves (`half_float::half`): their `std::numeric_limits`
 - CUDA's `__half`, any other: specialise `mkn::kul::RealBits` (`digits` = 11 for a half, 8 for
   bfloat16); `FixedPoint<1, __half>` and `Truncated<__half, 1>` run in kernels (nvcc and clang

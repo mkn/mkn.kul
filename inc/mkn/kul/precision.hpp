@@ -39,6 +39,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  trivially copyable: device buffers, messages and files take them as raw bytes
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/lang/cpp/compiler/def/half.hpp"  // IWYU pragma: export
 
 #include <array>
 #include <bit>
@@ -62,7 +63,7 @@ using precision_words_t =
 // a real type's layout: its bits as an unsigned integer of its size, its mantissa digits (the
 //  implicit bit included, as std::numeric_limits<Real>::digits). From std::numeric_limits for
 //  IEEE-754 binary types (double, float, a half type specialising it: half_float::half, C++23's
-//  std::float16_t), _Float16 where the compiler has it (no std::numeric_limits before C++23);
+//  std::float16_t), mkn::kul::float16 / bfloat16 where the compiler has them;
 //  specialise it for another one (CUDA's __half)
 template <typename Real>
 struct RealBits {
@@ -70,12 +71,18 @@ struct RealBits {
   static constexpr std::uint32_t digits = std::numeric_limits<Real>::digits;
 };
 
-// gcc and clang predefine __FLT16_MANT_DIG__ (11) where the target has _Float16:
-//  doc/mkn/kul/precision.md, "Half types: where they exist"
-#if defined(__FLT16_MANT_DIG__)
+// the compiler's half types (lang/cpp/compiler/def/half.hpp): no std::numeric_limits before C++23
+#if MKN_KUL_HAVE_FLOAT16
 template <>
-struct RealBits<_Float16> {
+struct RealBits<float16> {
   static constexpr std::uint32_t digits = __FLT16_MANT_DIG__;
+};
+#endif
+
+#if MKN_KUL_HAVE_BFLOAT16
+template <>
+struct RealBits<bfloat16> {
+  static constexpr std::uint32_t digits = 8;
 };
 #endif
 
