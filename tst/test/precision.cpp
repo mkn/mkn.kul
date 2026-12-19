@@ -3,6 +3,7 @@
 
 #include "mkn/kul/limits.hpp"
 #include "mkn/kul/precision.hpp"
+#include "mkn/kul/time.hpp"
 
 #include <array>
 #include <bit>
@@ -12,6 +13,7 @@
 #include <limits>
 #include <random>
 #include <sstream>
+#include <string>
 #include <type_traits>
 
 namespace {
@@ -39,10 +41,17 @@ static_assert(static_cast<double>(FixedPoint<6>{.25}) == .25);
 static_assert(static_cast<double>(TruncatedDouble<4>{-2.5}) == -2.5);
 static_assert(static_cast<double>(PrecisionArray<FixedPoint<2>, 2>{std::array{.5, .75}}[1]) == .75);
 
+// a new seed each run, more values covered over runs; traced where used, a failure prints it
+std::uint64_t seed() {
+  static std::uint64_t const s = mkn::kul::Now::MILLIS();
+  return s;
+}
+
 template <typename Storage, typename Dist>
 void check_round_trip(Dist dist, double const max_error, bool const relative) {
   using Real = typename Storage::real_type;
-  std::mt19937_64 gen{1};
+  SCOPED_TRACE("seed " + std::to_string(seed()));
+  std::mt19937_64 gen{seed()};
   double error_sum = 0, max_seen = 0;
   std::size_t constexpr N = 200'000;
   for (std::size_t i = 0; i < N; ++i) {
@@ -97,7 +106,8 @@ TEST(Precision, truncatedFloat2IsBfloat16) {
   EXPECT_EQ(static_cast<float>(TruncatedFloat<2>{1.00390625f}), 1.f);        // a tie: to even
   EXPECT_EQ(static_cast<float>(TruncatedFloat<2>{1.01171875f}), 1.015625f);  // a tie: to even
 #if defined(__BFLT16_MANT_DIG__)
-  std::mt19937_64 gen{3};
+  SCOPED_TRACE("seed " + std::to_string(seed()));
+  std::mt19937_64 gen{seed()};
   std::uniform_real_distribution<float> v{-1e6f, 1e6f};
   for (std::size_t i = 0; i < 10'000; ++i) {  // the compiler's own conversion
     float const x = v(gen);
@@ -137,7 +147,8 @@ TEST(Precision, nanPayloadsStayNan) {
 }
 
 TEST(Precision, truncatedDouble8IsADouble) {
-  std::mt19937_64 gen{2};
+  SCOPED_TRACE("seed " + std::to_string(seed()));
+  std::mt19937_64 gen{seed()};
   std::uniform_real_distribution<double> v{-1e300, 1e300};
   for (std::size_t i = 0; i < 1000; ++i) {
     double const x = v(gen);
