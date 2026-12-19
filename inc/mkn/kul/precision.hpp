@@ -70,6 +70,8 @@ struct RealBits {
   static constexpr std::uint32_t digits = std::numeric_limits<Real>::digits;
 };
 
+// gcc and clang predefine __FLT16_MANT_DIG__ (11) where the target has _Float16:
+//  doc/mkn/kul/precision.md, "Half types: where they exist"
 #if defined(__FLT16_MANT_DIG__)
 template <>
 struct RealBits<_Float16> {
@@ -219,7 +221,7 @@ struct FixedPoint : detail::PrecisionOps<FixedPoint<Bytes, Real>, Real> {
     std::uint64_t u = 0;  // negatives, NaN
     if (s >= static_cast<Real>(max))
       u = max;
-    else if (s > 0) {
+    else if (s > static_cast<Real>(0.f)) {
       u = static_cast<std::uint64_t>(s);
       Real const fraction = s - static_cast<Real>(u);
       Real const half = static_cast<Real>(.5f);

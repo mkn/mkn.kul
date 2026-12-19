@@ -50,3 +50,38 @@ std::array<double, 3> const out = vs;
   (each element decoded to its own real type first). `==` compares values exactly (identity,
   not closeness): mixed precisions are equal only where both represent the value.
 - `real_type_t<T>`: `T::real_type` for the types above, else `T`.
+
+## Half types: where they exist
+
+A half (IEEE-754 binary16) as a real type, `Real` of `FixedPoint` / `Truncated`, depends on the
+compiler and target. `__FLT16_MANT_DIG__` is predefined by gcc and clang where the target has
+`_Float16` (its value, 11, is the mantissa's digits); C++23's extended floating point types
+(`<stdfloat>`, P1467) are optional, present where `__STDCPP_FLOAT16_T__` /
+`__STDCPP_BFLOAT16_T__` are defined.
+
+| | `_Float16` (`__FLT16_MANT_DIG__`) | `__bf16` (`__BFLT16_MANT_DIG__`) | C++23 `std::float16_t`, `std::bfloat16_t` |
+|---|---|---|---|
+| gcc (14) | yes, C++20 too | yes | yes: `_Float16` and `__bf16`, with `std::numeric_limits` and `<<` |
+| clang (22) | yes (x86, AArch64, CUDA device) | the type, no macro | no (`__STDCPP_FLOAT16_T__` not defined) |
+| MSVC | no | no | no |
+| nvcc (13.5) | host code only (the macro is the host compiler's); device code refuses it, so no kul precision type of it (their functions are host + device) | | no; `__half`, `__nv_bfloat16` (`cuda_fp16.h`, `cuda_bf16.h`) instead, no `std::numeric_limits` |
+
+How each reaches `RealBits<Real>::digits`:
+
+- `std::float16_t` / `std::bfloat16_t`: `std::numeric_limits` (gcc's C++23 specialises it);
+  `std::float16_t` is `_Float16` there
+- `_Float16`: `__FLT16_MANT_DIG__` (no `std::numeric_limits` for it before C++23)
+- library halves (`half_float::half`): their `std::numeric_limits`
+- CUDA's `__half`, any other: specialise `mkn::kul::RealBits` (`digits` = 11 for a half, 8 for
+  bfloat16); `FixedPoint<1, __half>` and `Truncated<__half, 1>` run in kernels (nvcc and clang
+  CUDA). nvcc needs `--expt-relaxed-constexpr` (as mkn.gpu's nvcc settings): `std::array`'s
+  `constexpr` members are host only to it
+- MSVC: no half, `double` and `float` only
+
+A half type is storage first: arithmetic on it is native only where the hardware has it
+(x86 with AVX512-FP16, ARMv8.2-A FP16, GPUs); elsewhere the compiler computes in `float` and
+rounds back to half. Storage is 2 bytes either way.
+
+`bfloat16` needs no compiler support as storage: `TruncatedFloat<2>` is bfloat16 from plain
+integer operations on a `float`, decoded to `float`, on every compiler.
+
