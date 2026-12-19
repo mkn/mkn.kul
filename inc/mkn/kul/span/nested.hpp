@@ -37,9 +37,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "mkn/kul/span/span.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <array>
-#include <limits>
 #include <memory>
 #include <vector>
 #include <cstddef>
@@ -64,7 +64,7 @@ class NestedSpanLayout {
       : m_leaf_offsets(leaves.size()), m_leaf_sizes{leaves} {
     if (align == 0) throw std::invalid_argument("NestedSpanLayout: align 0");
     // in std::size_t, each offset and the last leaf's end within Size_t: no layout wraps
-    auto const limit = static_cast<std::size_t>((std::numeric_limits<Size_t>::max)());
+    auto const limit = static_cast<std::size_t>(max_v<Size_t>);
     auto const overflow = [] {
       throw std::overflow_error("NestedSpanLayout: offsets past Size_t's values");
     };

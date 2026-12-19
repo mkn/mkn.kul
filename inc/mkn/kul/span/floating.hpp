@@ -59,11 +59,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/int.hpp"
 #include "mkn/kul/meta.hpp"
 #include "mkn/kul/dao/fn.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <array>
 #include <vector>
 #include <stdexcept>
-#include <limits>
 #include <optional>
 #include <cstddef>
 #include <cstdint>
@@ -484,7 +484,7 @@ class FloatingSpanLayout {
 
   // n more arrivals for span k (throws std::length_error past what Size_t holds)
   void expect(std::size_t const k, std::size_t const n) {
-    if (n > std::size_t{(std::numeric_limits<Size_t>::max)()} - arrivals_[k])
+    if (n > std::size_t{max_v<Size_t>} - arrivals_[k])
       throw std::length_error("FloatingSpanLayout::expect: arrivals past Size_t");
     arrivals_[k] += static_cast<Size_t>(n);
     expected_ = expected_ || n > 0;
@@ -532,7 +532,7 @@ class FloatingSpanLayout {
   //  reserve is short: layout() lays them). Throws std::length_error past what Size_t holds,
   //  unchanged
   void adopt(std::size_t const capacity) {
-    if (capacity > std::size_t{(std::numeric_limits<Size_t>::max)()})
+    if (capacity > std::size_t{max_v<Size_t>})
       throw std::length_error("FloatingSpanLayout::adopt: the block past Size_t");
     ops_.zero(arrivals_.data(), spans());
     capacity_ = capacity;
@@ -699,7 +699,7 @@ bool FloatingSpanHostOps<Size_t>::reserve_packed_(FloatingSpanState<Size_t>& sta
       if (a > room) return short_of_room();
       // its old place if it still fits there, else the room's start: not the room's middle, as
       //  a run of empty spans would halve the room at each one
-      std::size_t const own = (std::max)(std::size_t{starts[c]}, pos);
+      std::size_t const own = max_of(std::size_t{starts[c]}, pos);
       starts[c] = static_cast<Size_t>(own + a <= pos + room ? own : pos);
       v.tail[c] = static_cast<Size_t>(a);
       pos = std::size_t{starts[c]} + a;

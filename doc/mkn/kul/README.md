@@ -22,6 +22,7 @@
 | [`hash.hpp`](hash.md) | Crypto | SHA-256 hashing |
 | [`io.hpp`](io.md) | I/O | Text and binary file readers/writers |
 | [`ipc.hpp`](ipc.md) | IPC | Inter-process communication: `Server` and `Client` (Unix sockets / Win32 named pipes) |
+| [`limits.hpp`](limits.md) | Math | `max_v` / `min_v` / `lowest_v`, `max_of` / `min_of`: no clashes with min / max macros |
 | [`log.hpp`](log.md) | Logging | Levelled logging (`KLOG`, `KOUT`, `KERR`), pluggable logger manager |
 | [`map.hpp`](map.md) | Containers | Hash maps and sets; optional Google sparsehash backend |
 | [`math.hpp`](math.md) | Math | `abs`, `pow`, `root`, `product`, `sum` |

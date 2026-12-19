@@ -32,8 +32,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define MKN_KUL_INT_HPP_
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/limits.hpp"
 
-#include <limits>
 #include <type_traits>
 
 namespace mkn::kul {
@@ -59,8 +59,7 @@ MKN_KUL_FN_SIG_ALL_RET constexpr bool add_overflows_checked(T const a, T const b
   if constexpr (std::is_unsigned_v<T>)
     return out < a;
   else
-    return b > 0 ? a > (std::numeric_limits<T>::max)() - b
-                 : a < (std::numeric_limits<T>::min)() - b;
+    return b > 0 ? a > max_v<T> - b : a < min_v<T> - b;
 }
 }  // namespace detail
 
