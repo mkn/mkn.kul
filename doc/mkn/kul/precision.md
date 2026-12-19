@@ -63,6 +63,7 @@ compiler and target. `__FLT16_MANT_DIG__` is predefined by gcc and clang where t
 |---|---|---|---|
 | gcc (14) | yes, C++20 too | yes | yes: `_Float16` and `__bf16`, with `std::numeric_limits` and `<<` |
 | clang (22) | yes (x86, AArch64, CUDA device) | the type, no macro | no (`__STDCPP_FLOAT16_T__` not defined) |
+| hipcc (ROCm 7.1) | yes, device code too | | |
 | MSVC | no | no | no |
 | nvcc (13.5) | host code only (the macro is the host compiler's); device code refuses it, so no kul precision type of it (their functions are host + device) | | no; `__half`, `__nv_bfloat16` (`cuda_fp16.h`, `cuda_bf16.h`) instead, no `std::numeric_limits` |
 
