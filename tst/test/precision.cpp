@@ -4,6 +4,7 @@
 #include "mkn/kul/precision.hpp"
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,9 @@ static_assert(std::is_trivially_copyable_v<TruncatedDouble<7>>);
 static_assert(std::is_trivially_copyable_v<PrecisionArray<FixedPoint<6>, 3>>);
 static_assert(std::is_same_v<mkn::kul::real_type_t<FixedPoint<2>>, double>);
 static_assert(std::is_same_v<mkn::kul::real_type_t<float>, float>);
+static_assert(std::is_same_v<mkn::kul::real_type_t<FixedPoint<2, float>>, float>);
+static_assert(sizeof(FixedPoint<2, float>) == 2 and sizeof(mkn::kul::TruncatedFloat<3>) == 3);
+static_assert(static_cast<float>(mkn::kul::TruncatedFloat<2>{1.5f}) == 1.5f);
 
 // constant evaluation
 static_assert(static_cast<double>(FixedPoint<6>{.25}) == .25);
@@ -36,15 +40,17 @@ static_assert(static_cast<double>(PrecisionArray<FixedPoint<2>, 2>{std::array{.5
 
 template <typename Storage, typename Dist>
 void check_round_trip(Dist dist, double const max_error, bool const relative) {
+  using Real = typename Storage::real_type;
   std::mt19937_64 gen{1};
   double error_sum = 0, max_seen = 0;
   std::size_t constexpr N = 200'000;
   for (std::size_t i = 0; i < N; ++i) {
-    double const x = dist(gen);
+    auto const x = static_cast<Real>(dist(gen));
     Storage const s = x;
-    double const d = s;
-    ASSERT_EQ(Storage{d}.words, s.words) << x;  // decoded values encode back exactly
-    double const error = relative ? (d - x) / std::abs(x) : d - x;
+    Real const d = s;
+    ASSERT_EQ(Storage{d}.words, s.words) << double(x);  // decoded values encode back exactly
+    double const error = relative ? (double(d) - double(x)) / std::abs(double(x))  //
+                                  : double(d) - double(x);
     error_sum += error;
     max_seen = (std::max)(max_seen, std::abs(error));
   }
@@ -52,26 +58,82 @@ void check_round_trip(Dist dist, double const max_error, bool const relative) {
   EXPECT_LT(std::abs(error_sum / N), max_error * 1e-2);  // nearest: no bias
 }
 
-template <std::size_t... Bytes>
+// half a step, a whole one within half a step of 1 (the clamp)
+template <typename Real, std::size_t... Bytes>
 void fixed_point_round_trips(std::index_sequence<Bytes...>) {
   std::uniform_real_distribution<double> unit{0, 1};
-  // half a step, a whole one within half a step of 1 (the clamp)
-  (check_round_trip<FixedPoint<Bytes + 1>>(unit, std::ldexp(1., -8 * int(Bytes + 1)), false), ...);
+  (check_round_trip<FixedPoint<Bytes + 1, Real>>(unit, std::ldexp(1., -8 * int(Bytes + 1)), false),
+   ...);
 }
 
-template <std::size_t... Bytes>
+// 8 * B - sign_and_exponent + 1 mantissa bits: an ulp relative at most (half of one in [1, 2))
+template <typename Real, std::size_t... Bytes>
 void truncated_round_trips(std::index_sequence<Bytes...>) {
   std::uniform_real_distribution<double> v{-10, 10};
-  // 8 * B - 12 mantissa bits: half an ulp relative
-  (check_round_trip<TruncatedDouble<Bytes + 2>>(v, std::ldexp(1., 12 - 8 * int(Bytes + 2)), true),
+  int constexpr fixed = int(mkn::kul::Truncated<Real, sizeof(Real)>::real_bits::sign_and_exponent);
+  (check_round_trip<mkn::kul::Truncated<Real, Bytes + 2>>(
+       v, std::ldexp(1., fixed - 8 * int(Bytes + 2)), true),
    ...);
 }
 
 }  // namespace
 
-TEST(Precision, fixedPointRoundTrips) { fixed_point_round_trips(std::make_index_sequence<6>{}); }
+TEST(Precision, fixedPointRoundTrips) {
+  fixed_point_round_trips<double>(std::make_index_sequence<6>{});
+  fixed_point_round_trips<float>(std::make_index_sequence<2>{});
+}
 
-TEST(Precision, truncatedDoubleRoundTrips) { truncated_round_trips(std::make_index_sequence<6>{}); }
+TEST(Precision, truncatedRoundTrips) {
+  truncated_round_trips<double>(std::make_index_sequence<6>{});
+  truncated_round_trips<float>(std::make_index_sequence<2>{});  // 2, 3 bytes
+}
+
+TEST(Precision, truncatedFloat2IsBfloat16) {
+  using mkn::kul::TruncatedFloat;
+  static_assert(sizeof(TruncatedFloat<2>) == 2);
+  EXPECT_EQ(TruncatedFloat<2>{1.f}.words[0], 0x3f80);
+  EXPECT_EQ(TruncatedFloat<2>{-2.f}.words[0], 0xc000);
+  EXPECT_EQ(static_cast<float>(TruncatedFloat<2>{1.00390625f}), 1.f);        // a tie: to even
+  EXPECT_EQ(static_cast<float>(TruncatedFloat<2>{1.01171875f}), 1.015625f);  // a tie: to even
+#if defined(__BFLT16_MANT_DIG__)
+  std::mt19937_64 gen{3};
+  std::uniform_real_distribution<float> v{-1e6f, 1e6f};
+  for (std::size_t i = 0; i < 10'000; ++i) {  // the compiler's own conversion
+    float const x = v(gen);
+    EXPECT_EQ(TruncatedFloat<2>{x}.words[0], std::bit_cast<std::uint16_t>(static_cast<__bf16>(x)))
+        << x;
+  }
+#endif
+  EXPECT_EQ(static_cast<float>(TruncatedFloat<4>{1.f / 3}), 1.f / 3);  // 4 bytes: a float
+}
+
+#if defined(__FLT16_MANT_DIG__)
+TEST(Precision, half) {
+  using H = _Float16;
+  static_assert(sizeof(mkn::kul::Truncated<H, 1>) == 1);
+  EXPECT_EQ((mkn::kul::Truncated<H, 1>{H(1)}.words[0]), 0x3c);        // FP8 E5M2
+  EXPECT_EQ(float(H(mkn::kul::Truncated<H, 1>{H(57344)})), 57344.f);  // E5M2's largest finite
+  EXPECT_EQ(float(H(mkn::kul::Truncated<H, 1>{H(1.25)})), 1.25f);
+  EXPECT_EQ(float(H(mkn::kul::Truncated<H, 1>{H(1.125)})), 1.f);          // a tie: to even
+  EXPECT_EQ(float(H(mkn::kul::Truncated<H, 2>{H(0.1)})), float(H(0.1)));  // 2 bytes: a half
+  for (int i = 0; i < 256; ++i) {  // every step of a 1 byte fixed point, exact in a half
+    H const x = H(i) / H(256);
+    EXPECT_EQ(float(H(FixedPoint<1, H>{x})), float(x));
+  }
+  EXPECT_EQ(float(H(FixedPoint<1, H>{H(1)})), 255.f / 256);
+}
+#endif
+
+TEST(Precision, nanPayloadsStayNan) {
+  for (std::uint64_t const bits : {0x7ff8000000000000ULL, 0xffffffffffffffffULL,
+                                   0x7ff0000000000001ULL, 0x7fffffffffffffffULL}) {
+    double const nan = std::bit_cast<double>(bits);
+    EXPECT_TRUE(std::isnan(static_cast<double>(TruncatedDouble<2>{nan}))) << std::hex << bits;
+    EXPECT_TRUE(std::isnan(static_cast<double>(TruncatedDouble<6>{nan}))) << std::hex << bits;
+  }
+  EXPECT_TRUE(std::isnan(
+      static_cast<float>(mkn::kul::TruncatedFloat<2>{std::bit_cast<float>(0xffffffffU)})));
+}
 
 TEST(Precision, truncatedDouble8IsADouble) {
   std::mt19937_64 gen{2};
