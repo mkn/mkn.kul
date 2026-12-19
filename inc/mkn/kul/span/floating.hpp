@@ -59,11 +59,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/int.hpp"
 #include "mkn/kul/meta.hpp"
 #include "mkn/kul/dao/fn.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <array>
 #include <vector>
 #include <stdexcept>
-#include <limits>
 #include <optional>
 #include <cstddef>
 #include <cstdint>
@@ -97,6 +97,7 @@ MKN_KUL_FN_SIG_ALL_RET constexpr std::array<std::size_t, 2> split_arrivals(std::
 //  the new one (a layout)
 template <typename Size_t = std::uint32_t>
 struct FloatingSpanMove {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   Size_t from, to, count;
   bool operator==(FloatingSpanMove const&) const = default;
 };
@@ -104,12 +105,14 @@ struct FloatingSpanMove {
 // arrival slots taken together: head_n before the span at head_at, tail_n after it at tail_at
 template <typename Size_t = std::uint32_t>
 struct FloatingSpanTaken {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   Size_t head_at, head_n, tail_at, tail_n;
 };
 
 // a FloatingSpanLayout's spans over plain pointers (device copyable): read, claimed
 template <typename Size_t = std::uint32_t>
 struct FloatingSpanView {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   std::size_t spans = 0, capacity = 0;
   Size_t* starts = nullptr;
   Size_t* sizes = nullptr;
@@ -172,6 +175,7 @@ enum class FloatingSpanPlacement : std::uint8_t { packed, regions };
 //  (regions[spans] the block's end), a layout's (*regions_laid: none before one)
 template <typename Size_t = std::uint32_t>
 struct FloatingSpanState {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   FloatingSpanView<Size_t> view;
   Size_t* arrivals = nullptr;
   std::size_t* capacity = nullptr;
@@ -187,6 +191,7 @@ struct FloatingSpanState {
 //  spread_by_weight(total, weights, gaps), the parameter set made from them
 template <typename Size_t = std::uint32_t>
 struct WeightedSpread {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   std::size_t total = 0;
   std::span<double const> weights;
   std::span<Size_t> gaps;
@@ -243,6 +248,7 @@ void carry_out(Moves const& moves, From const& from, To& to) {
 //  steps return: ops queuing them return what to wait on (an event) instead
 template <typename Size_t = std::uint32_t>
 struct FloatingSpanHostOps {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   // spans a run may slide through to free a slot (each moving one value), before a layout
   static constexpr std::size_t max_slides = 8;
 
@@ -381,6 +387,7 @@ struct HostMemory {
 //  this specialised for its memory
 template <typename Size_t, FloatingSpanMemory Memory>
 struct floating_span_ops {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   static void zero(Size_t* /*p*/, std::size_t /*n*/) {
     static_assert(dependent_false_v<Memory>, "memory the host does not access: give its zero");
   }
@@ -412,6 +419,8 @@ concept floating_span_layout_returns_moves = std::is_void_v<decltype(std::declva
 template <typename Size_t = std::uint32_t, FloatingSpanMemory Memory = HostMemory,
           typename Ops = floating_span_ops<Size_t, Memory>>
 class FloatingSpanLayout {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
+
  public:
   template <typename T>
   using vector_t = std::vector<T, typename Memory::template allocator<T>>;
@@ -484,7 +493,7 @@ class FloatingSpanLayout {
 
   // n more arrivals for span k (throws std::length_error past what Size_t holds)
   void expect(std::size_t const k, std::size_t const n) {
-    if (n > std::size_t{(std::numeric_limits<Size_t>::max)()} - arrivals_[k])
+    if (n > std::size_t{max_v<Size_t>} - arrivals_[k])
       throw std::length_error("FloatingSpanLayout::expect: arrivals past Size_t");
     arrivals_[k] += static_cast<Size_t>(n);
     expected_ = expected_ || n > 0;
@@ -532,7 +541,7 @@ class FloatingSpanLayout {
   //  reserve is short: layout() lays them). Throws std::length_error past what Size_t holds,
   //  unchanged
   void adopt(std::size_t const capacity) {
-    if (capacity > std::size_t{(std::numeric_limits<Size_t>::max)()})
+    if (capacity > std::size_t{max_v<Size_t>})
       throw std::length_error("FloatingSpanLayout::adopt: the block past Size_t");
     ops_.zero(arrivals_.data(), spans());
     capacity_ = capacity;
@@ -699,7 +708,7 @@ bool FloatingSpanHostOps<Size_t>::reserve_packed_(FloatingSpanState<Size_t>& sta
       if (a > room) return short_of_room();
       // its old place if it still fits there, else the room's start: not the room's middle, as
       //  a run of empty spans would halve the room at each one
-      std::size_t const own = (std::max)(std::size_t{starts[c]}, pos);
+      std::size_t const own = max_of(std::size_t{starts[c]}, pos);
       starts[c] = static_cast<Size_t>(own + a <= pos + room ? own : pos);
       v.tail[c] = static_cast<Size_t>(a);
       pos = std::size_t{starts[c]} + a;

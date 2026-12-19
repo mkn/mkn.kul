@@ -57,6 +57,8 @@ auto constexpr is_span_like_v = is_span_like<T>::value;
 
 template <typename T, typename Size_t = std::size_t>
 class Span {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
+
  public:
   using value_type = std::decay_t<T>;
 

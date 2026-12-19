@@ -59,6 +59,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/log.hpp"
 #include "mkn/kul/string.hpp"
 #include "mkn/kul/threads/def.hpp"
+#include "mkn/kul/limits.hpp"
 #include "mkn/kul/os/any/proc/any_proc.hpp"  // IWYU pragma: export
 
 // extern char **environ;
@@ -323,7 +324,7 @@ class Process : public mkn::kul::AProcess {
         DWORD avail = 0;
         while (::PeekNamedPipe(h, NULL, 0, NULL, &avail, NULL) && avail > 0) {
           DWORD dwRead = 0;
-          DWORD const want = (std::min)(avail, static_cast<DWORD>(proc::BUFFER_SIZE));
+          DWORD const want = min_of(avail, static_cast<DWORD>(proc::BUFFER_SIZE));
           if (!::ReadFile(h, chBuf, want, &dwRead, &o)) {
             auto const e = GetLastError();
             if (e == ERROR_IO_PENDING) {
