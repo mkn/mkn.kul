@@ -3,6 +3,7 @@
 #include "test_common.hpp"
 
 #include "mkn/kul/string.hpp"
+#include "mkn/kul/limits.hpp"
 
 TEST(StringOperations, SplitByChar) {
   std::vector<std::string> v;
@@ -74,9 +75,7 @@ TEST(StringOperations, Trim) {
 TEST(StringOperations, String_2_UInt16_t_invalid_tooLarge) {
   tryCatch(
       {// toolarge
-       []() {
-         mkn::kul::String::UINT16(std::to_string((std::numeric_limits<uint16_t>::max)() + 10));
-       }},
+       []() { mkn::kul::String::UINT16(std::to_string(mkn::kul::max_v<uint16_t> + 10)); }},
       true);
 }
 
@@ -104,18 +103,14 @@ TEST(StringOperations, String_2_UInt16_t_valid) {
 TEST(StringOperations, String_2_Int16_t_invalid_tooLarge) {
   tryCatch(
       {// toolarge
-       []() {
-         mkn::kul::String::INT16(std::to_string((std::numeric_limits<int16_t>::max)() + 10));
-       }},
+       []() { mkn::kul::String::INT16(std::to_string(mkn::kul::max_v<int16_t> + 10)); }},
       true);
 }
 
 TEST(StringOperations, String_2_Int16_t_invalid_tooNegative) {
   tryCatch(
       {// tooNegative
-       []() {
-         mkn::kul::String::INT16(std::to_string(((std::numeric_limits<int16_t>::max)() + 10) * -1));
-       }},
+       []() { mkn::kul::String::INT16(std::to_string((mkn::kul::max_v<int16_t> + 10) * -1)); }},
       true);
 }
 
@@ -136,7 +131,7 @@ TEST(StringOperations, String_2_UInt32_t_invalid_tooLarge) {
   tryCatch(
       {// toolarge
        []() {
-         uint64_t val = (std::numeric_limits<uint32_t>::max)();
+         uint64_t val = mkn::kul::max_v<uint32_t>;
          val += 10;
          mkn::kul::String::UINT32(std::to_string(val));
        }},
@@ -168,7 +163,7 @@ TEST(StringOperations, String_2_Int32_t_invalid_tooLarge) {
   tryCatch(
       {// toolarge
        []() {
-         int64_t val = (std::numeric_limits<int32_t>::max)();
+         int64_t val = mkn::kul::max_v<int32_t>;
          val += 10;
          mkn::kul::String::INT32(std::to_string(val));
        }},
@@ -179,7 +174,7 @@ TEST(StringOperations, String_2_Int32_t_invalid_tooNegative) {
   tryCatch(
       {// tooNegative
        []() {
-         int64_t val = (std::numeric_limits<int32_t>::max)();
+         int64_t val = mkn::kul::max_v<int32_t>;
          val += 10;
          mkn::kul::String::INT32("-" + std::to_string(val));
        }},
@@ -202,7 +197,7 @@ TEST(StringOperations, String_2_UInt64_t_invalid_tooLarge) {
   tryCatch(
       {// toolarge
        []() {
-         uint64_t val = (std::numeric_limits<uint64_t>::max)();
+         uint64_t val = mkn::kul::max_v<uint64_t>;
          mkn::kul::String::UINT64(std::to_string(val) + "0");
        }},
       true);
@@ -212,7 +207,7 @@ TEST(StringOperations, String_2_UInt64_t_invalid_tooNegative) {
   tryCatch(
       {// tooNegative
        []() {
-         uint64_t val = (std::numeric_limits<uint64_t>::max)();
+         uint64_t val = mkn::kul::max_v<uint64_t>;
          mkn::kul::String::UINT64("-" + std::to_string(val) + "0");
        }},
       true);
@@ -228,14 +223,14 @@ TEST(StringOperations, String_2_UInt64_t_invalid_hasLetters) {
 TEST(StringOperations, String_2_UInt64_t_valid) {
   tryCatch(
       {// valid
-       []() { mkn::kul::String::UINT64(std::to_string((std::numeric_limits<uint64_t>::max)())); }},
+       []() { mkn::kul::String::UINT64(std::to_string(mkn::kul::max_v<uint64_t>)); }},
       false);
 }
 
 TEST(StringOperations, String_2_Int64_t_invalid) {
   tryCatch({// toolarge
             []() {
-              uint64_t val = (std::numeric_limits<uint64_t>::max)();
+              uint64_t val = mkn::kul::max_v<uint64_t>;
               mkn::kul::String::INT64(std::to_string(val) + "0");
             },
             // tooNegative
@@ -249,7 +244,7 @@ TEST(StringOperations, String_2_Int64_t_invalid) {
 TEST(StringOperations, String_2_Int64_t_valid) {
   tryCatch(
       {// valid
-       []() { mkn::kul::String::INT64(std::to_string((std::numeric_limits<int64_t>::max)())); }},
+       []() { mkn::kul::String::INT64(std::to_string(mkn::kul::max_v<int64_t>)); }},
       false);
 }
 

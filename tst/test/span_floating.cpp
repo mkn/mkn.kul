@@ -2,6 +2,7 @@
 #include "test_common.hpp"
 
 #include "mkn/kul/span/floating.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <memory>
 #include <functional>
@@ -11,7 +12,6 @@
 #include <vector>
 #include <span>
 #include <new>
-#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <cstddef>
@@ -502,7 +502,7 @@ TEST(FloatingSpanLayout, resize_throws) {
 
 TEST(FloatingSpanLayout, expected_past_a_count) {
   mkn::kul::FloatingSpanLayout<std::size_t> l(2);
-  l.expect(0, (std::numeric_limits<std::size_t>::max)());
+  l.expect(0, mkn::kul::max_v<std::size_t>);
   l.expect(1, 1);  // a total would wrap to 0: nothing expected
   decltype(l)::Moves slides;
   EXPECT_FALSE(l.reserve(slides));  // short: no block
@@ -611,7 +611,7 @@ TEST(FloatingSpanLayout, fold_throws_unchanged) {
 //  their sum past Size_t though it would wrap std::size_t. The reserve and the layout throw, the
 //  layout as it was
 TEST(FloatingSpanLayout, past_size_t_as_wide_as_size_t) {
-  auto constexpr most = (std::numeric_limits<std::uint64_t>::max)();
+  auto constexpr most = mkn::kul::max_v<std::uint64_t>;
   for (auto const placement : {Placement::packed, Placement::regions}) {
     mkn::kul::FloatingSpanLayout<std::uint64_t> l(1, {}, placement);
     l.expect(0, 1);
@@ -763,8 +763,7 @@ TEST(FloatingSpanLayout, adopt) {
     b.check(l);
   }
   mkn::kul::FloatingSpanLayout<std::uint8_t> l(1);  // past Size_t whatever std::size_t's width
-  EXPECT_THROW(l.adopt(std::size_t{(std::numeric_limits<std::uint8_t>::max)()} + 1),
-               std::length_error);
+  EXPECT_THROW(l.adopt(std::size_t{mkn::kul::max_v<std::uint8_t>} + 1), std::length_error);
   EXPECT_EQ(l.capacity(), 0u);
 }
 
