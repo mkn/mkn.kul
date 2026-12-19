@@ -1,6 +1,7 @@
 
 #include "test_common.hpp"
 
+#include "mkn/kul/limits.hpp"
 #include "mkn/kul/precision.hpp"
 
 #include <array>
@@ -52,7 +53,7 @@ void check_round_trip(Dist dist, double const max_error, bool const relative) {
     double const error = relative ? (double(d) - double(x)) / std::abs(double(x))  //
                                   : double(d) - double(x);
     error_sum += error;
-    max_seen = (std::max)(max_seen, std::abs(error));
+    max_seen = mkn::kul::max_of(max_seen, std::abs(error));
   }
   EXPECT_LE(max_seen, max_error);
   EXPECT_LT(std::abs(error_sum / N), max_error * 1e-2);  // nearest: no bias
@@ -171,9 +172,11 @@ TEST(Precision, truncatedDoubleEdges) {
   EXPECT_EQ(static_cast<double>(T6{limits::infinity()}), limits::infinity());
   EXPECT_EQ(static_cast<double>(T6{-limits::infinity()}), -limits::infinity());
   EXPECT_TRUE(std::isnan(static_cast<double>(T6{limits::quiet_NaN()})));
-  EXPECT_EQ(static_cast<double>(T6{(limits::min)()}), (limits::min)());  // smallest normal: exact
-  EXPECT_EQ(static_cast<double>(T6{(limits::max)()}), limits::infinity());  // rounds up past max
-  double const largest = std::ldexp(2. - std::ldexp(1., -36), 1023);        // largest 6 byte value
+  EXPECT_EQ(static_cast<double>(T6{mkn::kul::min_v<double>}),
+            mkn::kul::min_v<double>);  // smallest normal: exact
+  EXPECT_EQ(static_cast<double>(T6{mkn::kul::max_v<double>}),
+            limits::infinity());                                      // rounds up past max
+  double const largest = std::ldexp(2. - std::ldexp(1., -36), 1023);  // largest 6 byte value
   EXPECT_EQ(static_cast<double>(T6{largest}), largest);
   EXPECT_EQ(static_cast<double>(TruncatedDouble<2>{std::nextafter(2., 0.)}), 2.);  // carries
 }
