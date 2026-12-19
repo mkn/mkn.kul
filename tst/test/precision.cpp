@@ -17,13 +17,13 @@
 #include <string>
 #include <type_traits>
 
-#if defined(__FLT16_MANT_DIG__)
+#if MKN_KUL_HAVE_FLOAT16
 // a class type half, as half_float::half: constructed at run time only, converting through float
 struct ClassHalf {
   ClassHalf() = default;
-  ClassHalf(float const f) : h{static_cast<_Float16>(f)} {}
+  ClassHalf(float const f) : h{static_cast<mkn::kul::float16>(f)} {}
   operator float() const { return h; }
-  _Float16 h;
+  mkn::kul::float16 h;
 };
 static_assert(sizeof(ClassHalf) == 2 and std::is_trivially_copyable_v<ClassHalf>);
 
@@ -122,22 +122,32 @@ TEST(Precision, truncatedFloat2IsBfloat16) {
   EXPECT_EQ(TruncatedFloat<2>{-2.f}.words[0], 0xc000);
   EXPECT_EQ(static_cast<float>(TruncatedFloat<2>{1.00390625f}), 1.f);        // a tie: to even
   EXPECT_EQ(static_cast<float>(TruncatedFloat<2>{1.01171875f}), 1.015625f);  // a tie: to even
-#if defined(__BFLT16_MANT_DIG__)
+#if MKN_KUL_HAVE_BFLOAT16
   SCOPED_TRACE("seed " + std::to_string(seed()));
   std::mt19937_64 gen{seed()};
   std::uniform_real_distribution<float> v{-1e6f, 1e6f};
   for (std::size_t i = 0; i < 10'000; ++i) {  // the compiler's own conversion
     float const x = v(gen);
-    EXPECT_EQ(TruncatedFloat<2>{x}.words[0], std::bit_cast<std::uint16_t>(static_cast<__bf16>(x)))
+    EXPECT_EQ(TruncatedFloat<2>{x}.words[0],
+              std::bit_cast<std::uint16_t>(static_cast<mkn::kul::bfloat16>(x)))
         << x;
   }
 #endif
   EXPECT_EQ(static_cast<float>(TruncatedFloat<4>{1.f / 3}), 1.f / 3);  // 4 bytes: a float
 }
 
-#if defined(__FLT16_MANT_DIG__)
+#if MKN_KUL_HAVE_BFLOAT16
+TEST(Precision, bfloat16) {  // the compiler's bfloat16 as the real type
+  using B = mkn::kul::bfloat16;
+  static_assert(mkn::kul::RealBits<B>::digits == 8);
+  EXPECT_EQ(static_cast<float>(B(FixedPoint<1, B>{B(.5f)})), .5f);
+  EXPECT_EQ(static_cast<float>(B(mkn::kul::Truncated<B, 2>{B(1.0078125f)})), 1.0078125f);
+}
+#endif
+
+#if MKN_KUL_HAVE_FLOAT16
 TEST(Precision, half) {
-  using H = _Float16;
+  using H = mkn::kul::float16;
   static_assert(sizeof(mkn::kul::Truncated<H, 1>) == 1);
   EXPECT_EQ((mkn::kul::Truncated<H, 1>{H(1)}.words[0]), 0x3c);        // FP8 E5M2
   EXPECT_EQ(float(H(mkn::kul::Truncated<H, 1>{H(57344)})), 57344.f);  // E5M2's largest finite
@@ -245,7 +255,7 @@ TEST(Precision, arrays) {
   EXPECT_EQ(ss.str(), "[0.25, 0.5, 0.75]");
 }
 
-#if defined(__FLT16_MANT_DIG__)
+#if MKN_KUL_HAVE_FLOAT16
 TEST(Precision, classTypeHalf) {
   using H = ClassHalf;
   for (int i = 0; i < 256; ++i) {  // every step of a 1 byte fixed point, exact in a half
@@ -270,8 +280,9 @@ TEST(Precision, classTypeHalf) {
 
 TEST(Precision, halvesPrintAsFloats) {
   std::stringstream ss;
-  ss << FixedPoint<1, _Float16>{_Float16(.25)} << " "
-     << PrecisionArray<mkn::kul::Truncated<_Float16, 2>, 1>{std::array{_Float16(2)}};
+  ss << FixedPoint<1, mkn::kul::float16>{mkn::kul::float16(.25)} << " "
+     << PrecisionArray<mkn::kul::Truncated<mkn::kul::float16, 2>, 1>{
+            std::array{mkn::kul::float16(2)}};
   EXPECT_EQ(ss.str(), "0.25 [2]");
 }
 #endif
