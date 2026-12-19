@@ -46,6 +46,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <utility>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 namespace mkn::kul {
 
@@ -54,6 +55,7 @@ namespace mkn::kul {
 //  end. The layout alone, no memory: NestedSpanSet views memory through it, one layout any block
 template <std::size_t depth, typename Size_t = std::size_t>
 class NestedSpanLayout {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   static_assert(depth >= 1, "NestedSpanLayout: at least the leaves");
 
  public:
@@ -147,6 +149,7 @@ class NestedSpanLayout {
 //  item's bytes over a byte column)
 template <typename T, typename Size_t = std::size_t>
 struct NestedSpanLeaves {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   using value_type = T;
   using span_type = Span<T>;  // scaled: its extent wider than Size_t
 
@@ -169,6 +172,8 @@ struct NestedSpanLeaves {
 // a NestedSpanLayout over memory owning none of it: base the block's first value
 template <typename T, std::size_t depth, typename Size_t = std::size_t>
 class NestedSpanSet {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
+
  public:
   using value_type = T;
   using span_type = Span<T, Size_t>;
