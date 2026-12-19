@@ -6,6 +6,7 @@
 #include "mkn/kul/time.hpp"
 
 #include <array>
+#include <cfenv>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -15,6 +16,22 @@
 #include <sstream>
 #include <string>
 #include <type_traits>
+
+#if defined(__FLT16_MANT_DIG__)
+// a class type half, as half_float::half: constructed at run time only, converting through float
+struct ClassHalf {
+  ClassHalf() = default;
+  ClassHalf(float const f) : h{static_cast<_Float16>(f)} {}
+  operator float() const { return h; }
+  _Float16 h;
+};
+static_assert(sizeof(ClassHalf) == 2 and std::is_trivially_copyable_v<ClassHalf>);
+
+template <>
+struct mkn::kul::RealBits<ClassHalf> {  // as CUDA's __half would need
+  static constexpr std::uint32_t digits = 11;
+};
+#endif
 
 namespace {
 
@@ -90,7 +107,7 @@ void truncated_round_trips(std::index_sequence<Bytes...>) {
 
 TEST(Precision, fixedPointRoundTrips) {
   fixed_point_round_trips<double>(std::make_index_sequence<6>{});
-  fixed_point_round_trips<float>(std::make_index_sequence<2>{});
+  fixed_point_round_trips<float>(std::make_index_sequence<3>{});
 }
 
 TEST(Precision, truncatedRoundTrips) {
@@ -226,4 +243,58 @@ TEST(Precision, arrays) {
   std::stringstream ss;
   ss << exact;
   EXPECT_EQ(ss.str(), "[0.25, 0.5, 0.75]");
+}
+
+#if defined(__FLT16_MANT_DIG__)
+TEST(Precision, classTypeHalf) {
+  using H = ClassHalf;
+  for (int i = 0; i < 256; ++i) {  // every step of a 1 byte fixed point, exact in a half
+    H const x{static_cast<float>(i) / 256};
+    EXPECT_EQ(float(H(FixedPoint<1, H>{x})), float(x));
+  }
+  EXPECT_EQ((mkn::kul::Truncated<H, 1>{H{1.f}}.words[0]), 0x3c);  // FP8 E5M2
+  mkn::kul::Truncated<H, 1> t{H{1.25f}};
+  t *= H{2.f};
+  EXPECT_EQ(float(H(t)), 2.5f);
+
+  // decoded to the half, then to float: one user conversion at a time
+  PrecisionArray<mkn::kul::Truncated<H, 1>, 2> const halves{std::array{H{1.25f}, H{-3.f}}};
+  PrecisionArray<float, 2> const floats = halves;
+  EXPECT_EQ(floats[0], 1.25f);
+  EXPECT_EQ(floats, halves);
+
+  std::stringstream ss;
+  ss << FixedPoint<1, H>{H{.5f}} << " " << halves;
+  EXPECT_EQ(ss.str(), "0.5 [1.25, -3]");
+}
+
+TEST(Precision, halvesPrintAsFloats) {
+  std::stringstream ss;
+  ss << FixedPoint<1, _Float16>{_Float16(.25)} << " "
+     << PrecisionArray<mkn::kul::Truncated<_Float16, 2>, 1>{std::array{_Float16(2)}};
+  EXPECT_EQ(ss.str(), "0.25 [2]");
+}
+#endif
+
+TEST(Precision, crossPrecisionAssignment) {
+  PrecisionArray<TruncatedDouble<6>, 3> v;
+  v = PrecisionArray<FixedPoint<6>, 3>{std::array{.25, .5, .75}};  // not ambiguous
+  EXPECT_EQ(v, (PrecisionArray<double, 3>{std::array{.25, .5, .75}}));
+  PrecisionArray<float, 3> f;
+  f = v;
+  EXPECT_EQ(f[2], .75f);
+}
+
+TEST(Precision, fixedPointRoundsToNearestInEveryRoundingMode) {
+  int const mode = std::fegetround();
+  for (int const round : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
+    std::fesetround(round);
+    double const volatile step = 1. / 256;  // computed at run time, under the mode
+    EXPECT_EQ(static_cast<double>(FixedPoint<1>{1.5 * step}), 2 * step) << round;  // ties to even
+    EXPECT_EQ(static_cast<double>(FixedPoint<1>{2.5 * step}), 2 * step) << round;
+    EXPECT_EQ(static_cast<double>(FixedPoint<1>{2.6 * step}), 3 * step) << round;
+    EXPECT_EQ(static_cast<double>(FixedPoint<1>{2.4 * step}), 2 * step) << round;
+    EXPECT_EQ(static_cast<double>(FixedPoint<1>{255.5 * step}), 255 * step) << round;  // clamp
+  }
+  std::fesetround(mode);
 }

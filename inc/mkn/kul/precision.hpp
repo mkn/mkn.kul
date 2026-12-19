@@ -105,6 +105,15 @@ struct RealLayout {
   static constexpr std::uint32_t sign_and_exponent = bits - digits + 1;
 };
 
+// a real to a stream: halves as floats (no operator<< for _Float16 in every standard library)
+template <typename Real>
+std::ostream& print_real(std::ostream& out, Real const r) {
+  if constexpr (sizeof(Real) < sizeof(float))
+    return out << static_cast<float>(r);
+  else
+    return out << r;
+}
+
 // compound assignment through the real type
 template <typename Derived, typename Real>
 struct PrecisionOps {
@@ -128,7 +137,7 @@ struct PrecisionOps {
   }
 
   friend std::ostream& operator<<(std::ostream& out, Derived const& d) {
-    return out << static_cast<Real>(d);
+    return print_real(out, static_cast<Real>(d));
   }
 };
 
@@ -184,41 +193,44 @@ using TruncatedFloat = Truncated<float, Bytes>;  // 2 to 4 bytes
 
 // an unsigned fixed point in [0, 1), steps of 2^-(8 * Bytes), decoded to Real, rounded to nearest
 //  (ties to even) and clamped to [0, 1 - 2^-(8 * Bytes)]: a value rounding up to 1 never wraps
-//  to 0 (its cell would not have moved), negatives and NaN are 0. At most one bit fewer than
-//  Real's mantissa (double: 6 bytes, float: 2, half: 1): every step exact in Real, and the rounding
-//  below
+//  to 0 (its cell would not have moved), negatives and NaN are 0. At most Real's mantissa digits
+//  (double: 6 bytes, float: 3, half: 1): every step exact in Real
 template <std::size_t Bytes, typename Real = double>
 struct FixedPoint : detail::PrecisionOps<FixedPoint<Bytes, Real>, Real> {
   using real_bits = detail::RealLayout<Real>;
-  using uint_type = typename real_bits::uint_type;
-  static_assert(Bytes >= 1 and 8 * Bytes <= real_bits::digits - 1,
-                "Real holds the fraction's bits, and one more");
+  static_assert(Bytes >= 1 and 8 * Bytes <= real_bits::digits, "Real holds the fraction's bits");
   static constexpr std::size_t bytes = Bytes;
   static constexpr std::uint32_t bits = 8 * Bytes;
   static constexpr std::uint64_t max = (std::uint64_t{1} << bits) - 1;
-  static constexpr Real scale = static_cast<Real>(std::uint64_t{1} << bits);
+
+  // a function, not a constant: class type reals (half_float::half) construct at run time only
+  MKN_KUL_FN_SIG_ALL_RET static constexpr Real scale() {
+    return static_cast<Real>(std::uint64_t{1} << bits);
+  }
 
   constexpr FixedPoint() = default;
   MKN_KUL_FN_SIG_ALL constexpr FixedPoint(Real const v) { *this = v; }
 
   MKN_KUL_FN_SIG_ALL constexpr FixedPoint& operator=(Real const v) {
-    // not std::nearbyint (a libm call without SSE4.1, not constexpr): with m = digits - 1 (52 for
-    //  double, 23 for float, 10 for half), for 0 <= s < 2^m s + 2^m has a unit ulp, the addition
-    //  itself rounds to nearest even and the mantissa holds the rounded integer
-    Real constexpr magic = static_cast<Real>(std::uint64_t{1} << (real_bits::digits - 1));
-    std::uint64_t constexpr mantissa = (std::uint64_t{1} << (real_bits::digits - 1)) - 1;
-    Real const s = v * scale;
-    std::uint64_t const u =
-        !(s > 0) ? 0  // NaN too
-        : s >= static_cast<Real>(max)
-            ? max
-            : std::uint64_t{std::bit_cast<uint_type>(static_cast<Real>(s + magic))} & mantissa;
+    // every operation exact (a power of two scale, a truncation, a fraction below 1), the
+    //  rounding by hand: whatever the floating point rounding mode (fesetround), not std::nearbyint
+    //  (a libm call without SSE4.1, not constexpr)
+    Real const s = v * scale();
+    std::uint64_t u = 0;  // negatives, NaN
+    if (s >= static_cast<Real>(max))
+      u = max;
+    else if (s > 0) {
+      u = static_cast<std::uint64_t>(s);
+      Real const fraction = s - static_cast<Real>(u);
+      Real const half = static_cast<Real>(.5f);
+      if (fraction > half or (fraction == half and (u & 1))) ++u;  // at most max: s < max
+    }
     detail::store_words(words, u);
     return *this;
   }
 
   MKN_KUL_FN_SIG_ALL_RET constexpr operator Real() const {
-    return static_cast<Real>(detail::load_words(words)) / scale;
+    return static_cast<Real>(detail::load_words(words)) / scale();
   }
 
   precision_words_t<Bytes> words{};
@@ -246,6 +258,7 @@ template <typename T, std::size_t N>
 struct PrecisionArray {
   using value_type = T;
   using real_type = real_type_t<T>;
+  static_assert(!std::is_integral_v<real_type>, "reals: == compares through the real types");
 
   constexpr PrecisionArray() = default;
 
@@ -253,9 +266,17 @@ struct PrecisionArray {
     *this = from;
   }
 
+  // each element decoded to its own real type first: one user conversion at a time
   template <typename U>
   MKN_KUL_FN_SIG_ALL constexpr PrecisionArray(PrecisionArray<U, N> const& that) {
-    for (std::size_t i = 0; i < N; ++i) data[i] = static_cast<real_type>(that[i]);
+    *this = that;
+  }
+
+  template <typename U>
+  MKN_KUL_FN_SIG_ALL constexpr PrecisionArray& operator=(PrecisionArray<U, N> const& that) {
+    for (std::size_t i = 0; i < N; ++i)
+      data[i] = static_cast<real_type>(static_cast<real_type_t<U>>(that[i]));
+    return *this;
   }
 
   MKN_KUL_FN_SIG_ALL constexpr PrecisionArray& operator=(std::array<real_type, N> const& from) {
@@ -288,7 +309,8 @@ struct PrecisionArray {
 
   friend std::ostream& operator<<(std::ostream& out, PrecisionArray const& arr) {
     out << "[";
-    for (std::size_t i = 0; i < N; ++i) out << (i ? ", " : "") << static_cast<real_type>(arr[i]);
+    for (std::size_t i = 0; i < N; ++i)
+      detail::print_real(out << (i ? ", " : ""), static_cast<real_type>(arr[i]));
     return out << "]";
   }
 
