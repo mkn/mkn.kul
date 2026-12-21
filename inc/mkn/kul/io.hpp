@@ -36,13 +36,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "mkn/kul/os.hpp"
 #include "mkn/kul/defs.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <cstdio>
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <sstream>
 #include <string>
 
@@ -57,12 +57,12 @@ class Exception : public mkn::kul::Exception {
 };
 
 inline std::streamsize checkedStreamSize(std::size_t const& l) KTHROW(Exception) {
-  if (l > static_cast<std::size_t>((std::numeric_limits<std::streamsize>::max)()))
+  if (l > static_cast<std::size_t>(max_v<std::streamsize>))
     KEXCEPT(Exception, "Length exceeds maximum stream size");
   return static_cast<std::streamsize>(l);
 }
 inline std::streamoff checkedStreamOff(std::size_t const& l) KTHROW(Exception) {
-  if (l > static_cast<std::size_t>((std::numeric_limits<std::streamoff>::max)()))
+  if (l > static_cast<std::size_t>(max_v<std::streamoff>))
     KEXCEPT(Exception, "Length exceeds maximum stream size");
   return static_cast<std::streamoff>(l);
 }

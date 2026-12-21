@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  doc/mkn/kul/tree.md
 
 #include "mkn/kul/generator.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <algorithm>
 #include <cctype>  // IWYU pragma: keep: std::isalpha, on Windows
@@ -74,7 +75,7 @@ class Tree {
     start_ = std::filesystem::path{std::string{start}};
     pattern.remove_prefix(start.size());
     for (std::size_t from = 0; from <= pattern.size();) {
-      auto const to = (std::min)(pattern.find('/', from), pattern.size());
+      auto const to = min_of(pattern.find('/', from), pattern.size());
       auto const part = pattern.substr(from, to - from);
       from = to + 1;
       if (part.empty() || part == ".") continue;

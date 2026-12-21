@@ -6,13 +6,13 @@
 #include "mkn/kul/tuple.hpp"
 #include "mkn/kul/equality.hpp"
 #include "mkn/kul/constexprifier.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <array>
 #include <memory>
 #include <string>
 #include <vector>
 #include <cstdint>
-#include <limits>
 #include <type_traits>
 
 static_assert(mkn::kul::all_are<int>(1, 2));
@@ -122,7 +122,7 @@ TEST(Constexprifier, lift) {
 //  sum when there is no overflow
 template <typename T>
 void every_8_bit_sum() {
-  constexpr int lo = (std::numeric_limits<T>::min)(), hi = (std::numeric_limits<T>::max)();
+  constexpr int lo = mkn::kul::min_v<T>, hi = mkn::kul::max_v<T>;
   for (int a = lo; a <= hi; ++a)
     for (int b = lo; b <= hi; ++b) {
       T out{}, checked{};

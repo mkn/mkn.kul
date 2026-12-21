@@ -4,9 +4,11 @@
 #include "mkn/kul/dao.hpp"
 #include "mkn/kul/lang/compiler.hpp"
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -115,6 +117,52 @@ TEST(Dao, positionalOverload) {
   EXPECT_EQ(cut_end(2, 3), 5);
   EXPECT_EQ(cut_end(2), 3);
   EXPECT_EQ(cut_end(Cut{1, 1}), 2);
+}
+
+namespace {
+// a DAO of DAOs: its leaves given flat, the nodes filled by brace elision
+struct Extent {
+  int at = 0, size = 1;
+};
+struct Placed {
+  Extent x, y;
+  int extra = 0;
+};
+int area(Placed const& p) { return p.x.size * p.y.size + p.extra; }
+MKN_KUL_DAO_FN([[nodiscard]] int, area, Placed)
+
+// decltype(auto): fn's reference returned as one
+struct Element {
+  std::vector<int>& values;
+  int at = 0;
+};
+int& element(Element const& e) { return e.values[static_cast<std::size_t>(e.at)]; }
+MKN_KUL_DAO_FN(decltype(auto), element, Element)
+
+// a forwarding constructor filling a nested DAO flat
+struct Region {
+  Placed placed;
+  explicit Region(Placed const& p) : placed{p} {}
+  MKN_KUL_DAO_ELISION_BEGIN
+  Region(auto&&... leaves)
+    requires(sizeof...(leaves) > 1)
+      : Region(Placed{std::forward<decltype(leaves)>(leaves)...}) {}
+  MKN_KUL_DAO_ELISION_END
+};
+}  // namespace
+
+TEST(Dao, nestedFilledFlat) {
+  EXPECT_EQ(area(0, 2, 0, 3), 6);
+  EXPECT_EQ(area(0, 2, 0, 3, 1), 7);
+  EXPECT_EQ(area(Placed{{0, 2}, {0, 3}, 0}), 6);
+  EXPECT_EQ(Region(0, 2, 0, 3).placed.y.size, 3);
+}
+
+TEST(Dao, referenceReturned) {
+  std::vector<int> v{1, 2};
+  element(v, 1) = 5;
+  EXPECT_EQ(v[1], 5);
+  static_assert(std::is_same_v<decltype(element(v, 0)), int&>);
 }
 
 namespace {
