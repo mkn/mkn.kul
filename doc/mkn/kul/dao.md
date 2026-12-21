@@ -96,7 +96,7 @@ static void check(D const&, std::string const& where); // across fields, after t
 |---|---|
 | `std::string` | a scalar |
 | `bool`, integers, floats | `true` / `false`; range checked (floats: also `.inf`, `.nan`) |
-| enums | a name in `dao::names<E>` (`static constexpr char const* of[]`) |
+| enums | a name in `dao::names<E>` (`static constexpr std::string_view of[]`) |
 | `std::vector<T>` | a sequence; for strings a scalar is its lines too |
 | `std::optional<T>` | `T` when given; a member initializer is the default when missing |
 | a DAO | a map |

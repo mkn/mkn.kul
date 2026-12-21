@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <tuple>
 
 namespace {
@@ -18,11 +19,11 @@ enum class Closure : std::uint8_t { isothermal, polytropic };
 
 template <>
 struct mkn::kul::dao::names<Refinement> {
-  static constexpr char const* of[] = {"boxes", "tagging"};
+  static constexpr std::string_view of[] = {"boxes", "tagging"};
 };
 template <>
 struct mkn::kul::dao::names<Closure> {
-  static constexpr char const* of[] = {"isothermal", "polytropic"};
+  static constexpr std::string_view of[] = {"isothermal", "polytropic"};
 };
 
 namespace {

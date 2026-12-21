@@ -47,6 +47,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <tuple>
 #include <type_traits>
@@ -112,7 +113,7 @@ class Exception : public mkn::kul::Exception {
       : mkn::kul::Exception(f, l, s) {}
 };
 
-// enum <-> name, specialised per enum: `static constexpr char const* of[]`, index = value
+// enum <-> name, specialised per enum: `static constexpr std::string_view of[]`, index = value
 template <typename E>
 struct names;  // IWYU pragma: keep (specialised by users)
 
@@ -223,7 +224,7 @@ Need need_of(when<E> const& w) {
 template <typename E>
 std::string value_name(E const e) {
   if constexpr (requires { names<E>::of; })
-    return names<E>::of[static_cast<std::size_t>(e)];
+    return std::string{names<E>::of[static_cast<std::size_t>(e)]};
   else
     return std::to_string(static_cast<long long>(e));
 }
@@ -371,7 +372,8 @@ void mkn::kul::dao::parse(std::string const& s, E& t, std::string const& where) 
   std::string valid;
   for (std::size_t i = 0; i < std::size(names<E>::of); ++i) {
     if (s == names<E>::of[i]) return void(t = static_cast<E>(i));
-    valid += std::string{i ? ", " : ""} + names<E>::of[i];
+    valid += i ? ", " : "";
+    valid += names<E>::of[i];
   }
   KEXCEPT(Exception, where + ": " + s + " is not one of " + valid);
 }
