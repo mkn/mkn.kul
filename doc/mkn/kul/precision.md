@@ -73,7 +73,8 @@ types where the table has them: `mkn::kul::float16` (`_Float16`) with `MKN_KUL_H
 declared and 0 where not (defined 0 before including mkn.kul: not declared). clang's `__bf16` has
 no macro: detected from clang 17 on x86-64, AArch64 and NVPTX / AMDGPU device code, not on Apple
 clang, and not on the MSVC ABI (`*-windows-msvc`): there converting to it calls compiler-rt's
-`__truncsfbf2`, which the MSVC linkers do not link by default. Under nvcc both are the host
+`__truncsfbf2`, which the MSVC linkers do not link by default, nor with libstdc++ before 13: the
+libgcc clang links with it has no `__truncsfbf2` (since GCC 13). Under nvcc both are the host
 compiler's, for host code only.
 
 How each reaches `RealBits<Real>::digits`:

@@ -150,6 +150,23 @@ struct PrecisionOps {
   }
 };
 
+// a real as == compares it: a half (float16, bfloat16) widened to float, which holds both, so
+//  mixed halves never round into each other; wider ones as they are. gcc (14) folds == of a
+//  float16 and a bfloat16 both widened into a float16 ==, rounding the bfloat16 (2^-30 == 0):
+//  an empty asm keeps it a float at run time
+template <typename R>
+MKN_KUL_FN_SIG_ALL_RET constexpr auto compared(R const r) {
+  if constexpr (sizeof(R) < sizeof(float)) {
+    float f = static_cast<float>(r);
+#if defined(__GNUC__) && !defined(__clang__)
+    if (!std::is_constant_evaluated()) __asm__("" : "+g"(f));
+#endif
+    return f;
+  } else {
+    return r;
+  }
+}
+
 }  // namespace detail
 
 // a Real's Bytes most significant bytes: sign, the whole exponent and the leading mantissa bits
@@ -302,7 +319,9 @@ struct PrecisionArray {
   template <typename U>
   MKN_KUL_FN_SIG_ALL_RET constexpr bool operator==(PrecisionArray<U, N> const& that) const {
     for (std::size_t i = 0; i < N; ++i)
-      if (!(static_cast<real_type>(data[i]) == static_cast<real_type_t<U>>(that[i]))) return false;
+      if (!(detail::compared(static_cast<real_type>(data[i])) ==
+            detail::compared(static_cast<real_type_t<U>>(that[i]))))
+        return false;
     return true;
   }
 

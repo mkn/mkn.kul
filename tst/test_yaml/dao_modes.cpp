@@ -176,6 +176,13 @@ TEST(DaoYamlOneOf, modes) {
   EXPECT_EQ(held.electrons.get<Closure::polytropic>().gamma, 2);
   EXPECT_EQ(held.electrons.get<Closure::polytropic>().K, 3);
 
+  // another mode held as well: the one read made active
+  held.electrons.set<Closure::isothermal>({.Te = .1}).set<Closure::polytropic>();
+  dao::read(YAML::Load("electrons: {mode: isothermal, Te: .3}"), held, "in");
+  EXPECT_EQ(held.electrons.mode, Closure::isothermal);
+  EXPECT_EQ(held.electrons.name(), "isothermal");
+  EXPECT_EQ(held.electrons.get<Closure::isothermal>().Te, .3);
+
   // held in an optional or a variant: the same
   Wrapped wrapped;
   wrapped.optional = Electrons::of<Closure::polytropic>({.gamma = 2});

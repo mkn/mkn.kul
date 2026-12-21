@@ -31,6 +31,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef MKN_KUL_LANG_CPP_COMPILER_DEF_HALF_HPP_
 #define MKN_KUL_LANG_CPP_COMPILER_DEF_HALF_HPP_
 
+#include <version>  // _GLIBCXX_RELEASE
+
 // the compiler's own half types: doc/mkn/kul/precision.md, "Half types: where they exist"
 //
 //  mkn::kul::float16   IEEE-754 binary16 (_Float16), MKN_KUL_HAVE_FLOAT16 1 where declared
@@ -44,7 +46,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //          macro, arithmetic since 17 (x86, AArch64, NVPTX, AMDGPU). Apple clang's versions
 //          differ: not detected. Not on the MSVC ABI (clang-cl, *-windows-msvc): its float
 //          conversions call compiler-rt's builtins (__truncsfbf2), which link.exe / lld-link do
-//          not link by default
+//          not link by default; nor with libstdc++ before 13, whose libgcc, the runtime clang
+//          links then, has no __truncsfbf2 (since GCC 13)
 //  nvcc:  the host compiler's, host code only: device code refuses _Float16 (CUDA's __half /
 //          __nv_bfloat16 there)
 //  MSVC:  none
@@ -61,7 +64,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #if defined(__BFLT16_MANT_DIG__)
 #define MKN_KUL_HAVE_BFLOAT16 1
 #elif defined(__clang__) && !defined(__apple_build_version__) && !defined(_MSC_VER) && \
-    __clang_major__ >= 17 &&                                                           \
+    __clang_major__ >= 17 && (!defined(_GLIBCXX_RELEASE) || _GLIBCXX_RELEASE >= 13) && \
     (defined(__x86_64__) || defined(__aarch64__) || defined(__NVPTX__) || defined(__AMDGPU__))
 #define MKN_KUL_HAVE_BFLOAT16 1
 #else
