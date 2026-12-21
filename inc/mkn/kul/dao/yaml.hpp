@@ -44,9 +44,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //    std::variant<Ts...>       the first alternative the node's shape fits
 //    dao::text<T>              a scalar kept as written, parsed now unless it uses ${...}
 //    YAML::Node                anything, as written
+//    dao::OneOf<Mode, Ds...>   a map: "mode", a name of Mode, and that mode's D's fields beside it
+//  A field whose need is a dao::when is read only while its enum (a field before it) has its
+//  value; given otherwise it is an error naming the enum and that value.
 //  A DAO with `static void check(D const&, std::string const& where)` is checked after its fields.
 
 #include "mkn/kul/dao.hpp"
+#include "mkn/kul/dao/one_of.hpp"
 #include "mkn/kul/except.hpp"
 #include "mkn/kul/string.hpp"
 #include "yaml-cpp/yaml.h"
@@ -103,6 +107,13 @@ void from(YAML::Node const& n, std::variant<Ts...>& v, std::string const& where)
 void from(YAML::Node const& n, YAML::Node& raw, std::string const& where);  // as written
 template <Dao D>
 void from(YAML::Node const& n, D& d, std::string const& where);
+// a map: "mode", a name of Mode, and that mode's DAO's fields beside it
+template <typename Mode, typename... Daos>
+void from(YAML::Node const& n, OneOf<Mode, Daos...>& o, std::string const& where);
+// D's fields from the map node: also, a key read by the caller (a OneOf's mode)
+template <Dao D>
+void read_fields(YAML::Node const& node, D& dao, std::string const& where,
+                 char const* also = nullptr);
 
 // whether the node's shape is one T reads, for a variant's choice: as the readers above
 template <typename T>
@@ -147,16 +158,20 @@ template <typename T>
 struct shape<T> {
   static bool fits(YAML::Node const& n) { return n.IsMap(); }
 };
+template <typename Mode, typename... Daos>
+struct shape<OneOf<Mode, Daos...>> {
+  static bool fits(YAML::Node const& n) { return n.IsMap(); }
+};
 
 std::string scalar(YAML::Node const& n, std::string const& where);
-template <typename T, typename Check>
-void check(kv<T, Check> const& field, std::string const& where);
-template <typename T>
-void check(kv<T, NoCheck> const& field, std::string const& where);
-template <typename T, typename Check>
-void check(kv<std::optional<T>, Check> const& field, std::string const& where);
-template <typename T>
-void check(kv<std::optional<T>, NoCheck> const& field, std::string const& where);
+template <typename T, typename Check, typename N>
+void check(kv<T, Check, N> const& field, std::string const& where);
+template <typename T, typename N>
+void check(kv<T, NoCheck, N> const& field, std::string const& where);
+template <typename T, typename Check, typename N>
+void check(kv<std::optional<T>, Check, N> const& field, std::string const& where);
+template <typename T, typename N>
+void check(kv<std::optional<T>, NoCheck, N> const& field, std::string const& where);
 template <Dao D>
 void check(D const& dao, std::string const& where);  // no D::check
 template <Dao D>
@@ -174,13 +189,19 @@ auto mkn::kul::dao::read(YAML::Node const& node, std::string const& where) -> D 
 
 template <mkn::kul::dao::Dao D>
 void mkn::kul::dao::read(YAML::Node const& node, D& dao, std::string const& where) {
+  detail::read_fields(node, dao, where);
+}
+
+template <mkn::kul::dao::Dao D>
+void mkn::kul::dao::detail::read_fields(YAML::Node const& node, D& dao, std::string const& where,
+                                        char const* const also) {
   if (!node.IsMap()) KEXCEPT(Exception, where + ": a map expected");
   auto fields = D::fields(dao);
   std::unordered_set<std::string> seen;
   for (auto const& kv : node) {
     auto const key = kv.first.Scalar();
     if (!seen.insert(key).second) KEXCEPT(Exception, where + ": duplicate key " + key);
-    bool known = false;
+    bool known = also and key == also;
     std::apply([&](auto&... f) { ((known = known or key == f.name), ...); }, fields);
     if (!known) KEXCEPT(Exception, where + ": unexpected key " + key);
   }
@@ -189,8 +210,20 @@ void mkn::kul::dao::read(YAML::Node const& node, D& dao, std::string const& wher
         (
             [&](auto& field) {
               auto const at = where + "." + field.name;
+              if constexpr (requires { field.need.on; }) {  // a when: after its enum
+                auto const [on, index] = detail::field_of(fields, &field.need.on);
+                if (index >= detail::field_of(fields, &field.value).second)
+                  KEXCEPT(Exception, at + ": its when's enum is not a field before it");
+                if (!detail::active(field.need)) {
+                  if (node[field.name])
+                    KEXCEPT(Exception,
+                            at + ": only with " + on + ": " + detail::value_name(field.need.is));
+                  return;
+                }
+              }
               if (!node[field.name]) {
-                if (field.need == Need::required) KEXCEPT(Exception, at + ": required");
+                if (detail::need_of(field.need) == Need::required)
+                  KEXCEPT(Exception, at + ": required");
                 return;
               }
               detail::from(node[field.name], field.value, at);
@@ -306,22 +339,22 @@ void mkn::kul::dao::detail::from(YAML::Node const& n, D& d, std::string const& w
   read(n, d, where);
 }
 
-template <typename T, typename Check>
-void mkn::kul::dao::detail::check(kv<T, Check> const& field, std::string const& where) {
+template <typename T, typename Check, typename N>
+void mkn::kul::dao::detail::check(kv<T, Check, N> const& field, std::string const& where) {
   field.check(field.value, where);
 }
 
-template <typename T>
-void mkn::kul::dao::detail::check(kv<T, NoCheck> const&, std::string const&) {}
+template <typename T, typename N>
+void mkn::kul::dao::detail::check(kv<T, NoCheck, N> const&, std::string const&) {}
 
-template <typename T, typename Check>
-void mkn::kul::dao::detail::check(kv<std::optional<T>, Check> const& field,
+template <typename T, typename Check, typename N>
+void mkn::kul::dao::detail::check(kv<std::optional<T>, Check, N> const& field,
                                   std::string const& where) {
   if (field.value) field.check(*field.value, where);
 }
 
-template <typename T>
-void mkn::kul::dao::detail::check(kv<std::optional<T>, NoCheck> const&, std::string const&) {}
+template <typename T, typename N>
+void mkn::kul::dao::detail::check(kv<std::optional<T>, NoCheck, N> const&, std::string const&) {}
 
 template <mkn::kul::dao::Dao D>
 void mkn::kul::dao::detail::check(D const&, std::string const&) {}
@@ -330,6 +363,26 @@ template <mkn::kul::dao::Dao D>
   requires requires(D const& d, std::string const& w) { D::check(d, w); }
 void mkn::kul::dao::detail::check(D const& dao, std::string const& where) {
   D::check(dao, where);
+}
+
+template <typename Mode, typename... Daos>
+void mkn::kul::dao::detail::from(YAML::Node const& n, OneOf<Mode, Daos...>& o,
+                                 std::string const& where) {
+  if (!n.IsMap()) KEXCEPT(Exception, where + ": a map expected");
+  if (!n["mode"]) KEXCEPT(Exception, where + ".mode: required");
+  Mode m{};
+  parse(scalar(n["mode"], where + ".mode"), m, where + ".mode");
+  auto const read_mode = [&]<std::size_t I>() {
+    auto constexpr mode = static_cast<Mode>(I);
+    // a DAO the C++ held already: its values the defaults
+    auto dao = o.template holds<mode>() ? o.template get<mode>()
+                                        : typename OneOf<Mode, Daos...>::template Dao_t<mode>{};
+    read_fields(n, dao, where, "mode");
+    o.template set<mode>(std::move(dao));
+  };
+  [&]<std::size_t... I>(std::index_sequence<I...>) {
+    ((static_cast<std::size_t>(m) == I ? (read_mode.template operator()<I>(), 0) : 0), ...);
+  }(std::make_index_sequence<sizeof...(Daos)>{});
 }
 
 #endif  // MKN_KUL_DAO_YAML_HPP_

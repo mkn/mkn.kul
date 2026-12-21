@@ -161,13 +161,27 @@ inline constexpr Need optional = Need::optional, required = Need::required;
 
 struct NoCheck {};
 
-// a member's name, a reference to it, whether it must be given and a check of its value where
-//  it is read (check(value, where) throws)
-template <typename T, typename Check = NoCheck>
+// a member read only while a member read before it, an enum, has one value: given otherwise it
+//  is an error naming that value; need applies while it is read
+//    dao::kv{"tagging", self.tagging, dao::when{self.refinement, Refinement::tagging}}
+template <typename E>
+struct when {
+  E const& on;
+  E is;
+  Need need = Need::optional;
+};
+template <typename E>
+when(E const&, E) -> when<E>;
+template <typename E>
+when(E const&, E, Need) -> when<E>;
+
+// a member's name, a reference to it, whether it must be given (a Need, or a when) and a check
+//  of its value where it is read (check(value, where) throws)
+template <typename T, typename Check = NoCheck, typename N = Need>
 struct kv {
   char const* name;
   T& value;
-  Need need = Need::optional;
+  N need = N{};
   Check check{};
 };
 
@@ -193,6 +207,38 @@ auto resolve(Moded auto const& dao, auto const& resolve);
 }  // namespace mkn::kul::dao
 
 namespace mkn::kul::dao::detail {
+
+// a field's need: whether it is read (a when's enum at its value), and what it needs then
+constexpr bool active(Need) { return true; }
+template <typename E>
+bool active(when<E> const& w) {
+  return w.on == w.is;
+}
+constexpr Need need_of(Need const n) { return n; }
+template <typename E>
+Need need_of(when<E> const& w) {
+  return w.need;
+}
+// the value a when is read at: its name in dao::names<E>, else its number
+template <typename E>
+std::string value_name(E const e) {
+  if constexpr (requires { names<E>::of; })
+    return names<E>::of[static_cast<std::size_t>(e)];
+  else
+    return std::to_string(static_cast<long long>(e));
+}
+// a field's name in fields (a tuple of kv) by the address of its member, and its index: what a
+//  when names in errors, and whether it comes before
+inline std::pair<char const*, std::size_t> field_of(auto const& fields, void const* const member) {
+  std::pair<char const*, std::size_t> out{"?", std::tuple_size_v<std::decay_t<decltype(fields)>>};
+  std::size_t i = 0;
+  std::apply(
+      [&](auto const&... f) {
+        ((static_cast<void const*>(&f.value) == member ? (out = {f.name, i}, ++i) : ++i), ...);
+      },
+      fields);
+  return out;
+}
 
 // where from_chars starts: after one leading '+' (it takes none), never before a second sign
 char const* number_begin(std::string const& s);
