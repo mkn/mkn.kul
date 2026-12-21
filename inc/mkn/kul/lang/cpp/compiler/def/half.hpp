@@ -42,7 +42,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  gcc:   __FLT16_MANT_DIG__ / __BFLT16_MANT_DIG__ predefined where the target has the type
 //  clang: __FLT16_MANT_DIG__ likewise (x86, AArch64, CUDA and HIP device code); __bf16 with no
 //          macro, arithmetic since 17 (x86, AArch64, NVPTX, AMDGPU). Apple clang's versions
-//          differ: not detected
+//          differ: not detected. Not on the MSVC ABI (clang-cl, *-windows-msvc): its float
+//          conversions call compiler-rt's builtins (__truncsfbf2), which link.exe / lld-link do
+//          not link by default
 //  nvcc:  the host compiler's, host code only: device code refuses _Float16 (CUDA's __half /
 //          __nv_bfloat16 there)
 //  MSVC:  none
@@ -58,7 +60,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #if !defined(MKN_KUL_HAVE_BFLOAT16)
 #if defined(__BFLT16_MANT_DIG__)
 #define MKN_KUL_HAVE_BFLOAT16 1
-#elif defined(__clang__) && !defined(__apple_build_version__) && __clang_major__ >= 17 && \
+#elif defined(__clang__) && !defined(__apple_build_version__) && !defined(_MSC_VER) && \
+    __clang_major__ >= 17 &&                                                           \
     (defined(__x86_64__) || defined(__aarch64__) || defined(__NVPTX__) || defined(__AMDGPU__))
 #define MKN_KUL_HAVE_BFLOAT16 1
 #else
