@@ -96,13 +96,46 @@ static void check(D const&, std::string const& where); // across fields, after t
 |---|---|
 | `std::string` | a scalar |
 | `bool`, integers, floats | `true` / `false`; range checked (floats: also `.inf`, `.nan`) |
-| enums | a name in `dao::names<E>` (`static constexpr char const* of[]`) |
+| enums | a name in `dao::names<E>` (`static constexpr std::string_view of[]`) |
 | `std::vector<T>` | a sequence; for strings a scalar is its lines too |
 | `std::optional<T>` | `T` when given; a member initializer is the default when missing |
 | a DAO | a map |
 | `dao::entries<T>` | a map of any keys, in order |
 | `std::variant<Ts...>` | the first alternative the node's shape fits (a map: a DAO or `entries`) |
 | `dao::text<T>` | a scalar as written: parsed now, unless it uses `${...}` |
+| `dao::OneOf<Mode, Ds...>` | a map: `mode`, a name of `Mode`, and that mode's DAO's fields beside it |
+
+### Fields by mode
+
+A field read only while an enum read before it has one value: `dao::when` as its need. Given while
+the enum has another value it is an error naming both (`amr.tagging: only with refinement:
+tagging`); not read, it keeps its member initializer.
+
+```cpp
+dao::kv{"refinement", self.refinement},                                   // an enum
+dao::kv{"tagging", self.tagging, dao::when{self.refinement, Refinement::tagging}},
+dao::kv{"boxes", self.boxes, dao::when{self.refinement, Refinement::boxes, dao::required}},
+```
+
+An option whose modes each have their own parameters is a `dao::OneOf<Mode, Ds...>`
+(`mkn/kul/dao/one_of.hpp`): a DAO per name of `Mode`, in its order.
+
+```cpp
+using Electrons = dao::OneOf<Closure, Isothermal, Polytropic>;
+Electrons electrons = Electrons::of<Closure::isothermal>({.Te = .1}); // electrons: {mode: isothermal, Te: .1}
+electrons([](auto const& closure) { /* the active mode's DAO */ });
+```
+
+| Member | What |
+|---|---|
+| `mode` | the active mode |
+| `of<m>(dao)`, `set<m>(dao)` | `m`'s DAO held and active |
+| `select(name)` | the active mode by name; another throws naming `names<Mode>::of` |
+| `get<m>()`, `holds<m>()` | `m`'s DAO (throws if not held), whether it is held |
+| `operator()(fn)` | `fn(the active DAO)`, one return type for every mode |
+
+More than the active mode's DAO may be held, so the mode can change at run time. Read, a mode's DAO
+held already gives the defaults of the fields not given.
 
 `dao::parse(s, t, where)` converts text to each of those values: YAML's scalars, bon's values and
 resolved properties alike.
