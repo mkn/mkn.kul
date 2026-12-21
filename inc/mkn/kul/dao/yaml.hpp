@@ -381,7 +381,10 @@ void mkn::kul::dao::detail::from(YAML::Node const& n, OneOf<Mode, Daos...>& o,
   auto const read_mode = [&]<std::size_t I>() {
     auto constexpr mode = static_cast<Mode>(I);
     // a DAO the C++ held already, read in place: its values the defaults
-    if (!o.template holds<mode>()) o.template set<mode>({});
+    if (o.template holds<mode>())
+      o.mode = mode;  // another may be active
+    else
+      o.template set<mode>({});
     read_fields(n, o.template get<mode>(), where, "mode");
   };
   [&]<std::size_t... I>(std::index_sequence<I...>) {

@@ -162,6 +162,17 @@ TEST(Precision, half) {
 }
 #endif
 
+#if MKN_KUL_HAVE_FLOAT16 && MKN_KUL_HAVE_BFLOAT16
+static_assert(!(PrecisionArray<mkn::kul::float16, 1>{std::array{mkn::kul::float16(0)}} ==
+                PrecisionArray<mkn::kul::bfloat16, 1>{std::array{mkn::kul::bfloat16(0x1p-30f)}}));
+TEST(Precision, mixedHalvesCompareWidened) {  // 2^-30: a bfloat16, a float16 0
+  PrecisionArray<mkn::kul::float16, 1> const h{std::array{mkn::kul::float16(0)}};
+  PrecisionArray<mkn::kul::bfloat16, 1> const b{std::array{mkn::kul::bfloat16(0x1p-30f)}};
+  EXPECT_FALSE(h == b);
+  EXPECT_FALSE(b == h);
+}
+#endif
+
 TEST(Precision, nanPayloadsStayNan) {
   for (std::uint64_t const bits : {0x7ff8000000000000ULL, 0xffffffffffffffffULL,
                                    0x7ff0000000000001ULL, 0x7fffffffffffffffULL}) {
