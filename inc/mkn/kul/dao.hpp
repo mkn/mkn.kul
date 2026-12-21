@@ -47,7 +47,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <limits>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <system_error>
 #include <tuple>
 #include <type_traits>
@@ -228,14 +227,23 @@ std::string value_name(E const e) {
   else
     return std::to_string(static_cast<long long>(e));
 }
-// a field's name in fields (a tuple of kv) by the address of its member, and its index: what a
-//  when names in errors, and whether it comes before
-inline std::pair<char const*, std::size_t> field_of(auto const& fields, void const* const member) {
-  std::pair<char const*, std::size_t> out{"?", std::tuple_size_v<std::decay_t<decltype(fields)>>};
+// the field of fields (a tuple of kv) holding member, a T: its name and index (what a when names
+//  in errors, and whether it comes before), the first that does; by type and address, as a
+//  field's first member shares its address
+template <typename T>
+std::pair<char const*, std::size_t> field_of(auto const& fields, T const* const member) {
+  auto constexpr size = std::tuple_size_v<std::decay_t<decltype(fields)>>;
+  std::pair<char const*, std::size_t> out{"?", size};
   std::size_t i = 0;
   std::apply(
       [&](auto const&... f) {
-        ((static_cast<void const*>(&f.value) == member ? (out = {f.name, i}, ++i) : ++i), ...);
+        (
+            [&](auto const& field) {
+              if constexpr (std::is_same_v<std::decay_t<decltype(field.value)>, T>)
+                if (out.second == size and &field.value == member) out = {field.name, i};
+              ++i;
+            }(f),
+            ...);
       },
       fields);
   return out;

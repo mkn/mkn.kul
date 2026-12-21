@@ -7,9 +7,11 @@
 #include "yaml-cpp/yaml.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <variant>
 
 namespace {
 namespace dao = mkn::kul::dao;
@@ -57,6 +59,19 @@ struct Misordered {  // a when before its enum
   }
 };
 
+struct Outer {  // a when on an earlier field's member, not a field: refused
+  struct Inner {
+    Refinement refinement = Refinement::boxes;  // shares Inner's address
+    static auto fields(auto& self) { return std::tuple{dao::kv{"refinement", self.refinement}}; }
+  } inner;
+  Tagging tagging;
+  static auto fields(auto& self) {
+    return std::tuple{
+        dao::kv{"inner", self.inner},
+        dao::kv{"tagging", self.tagging, dao::when{self.inner.refinement, Refinement::tagging}}};
+  }
+};
+
 struct Isothermal {
   double Te = 0;
   static auto fields(auto& self) { return std::tuple{dao::kv{"Te", self.Te, dao::required}}; }
@@ -72,6 +87,37 @@ struct Model {
   Electrons electrons = Electrons::of<Closure::isothermal>();
   static auto fields(auto& self) {
     return std::tuple{dao::kv{"electrons", self.electrons, dao::required}};
+  }
+};
+
+struct Named {  // a field named as the mode key
+  std::string mode;
+  static auto fields(auto& self) { return std::tuple{dao::kv{"mode", self.mode}}; }
+};
+struct Clashing {
+  dao::OneOf<Closure, Named, Polytropic> electrons;
+  static auto fields(auto& self) { return std::tuple{dao::kv{"electrons", self.electrons}}; }
+};
+
+struct Unique {  // moved, never copied
+  int n = 1;
+  Unique() = default;
+  Unique(Unique const&) = delete;
+  Unique(Unique&&) = default;
+  Unique& operator=(Unique const&) = delete;
+  Unique& operator=(Unique&&) = default;
+  static auto fields(auto& self) { return std::tuple{dao::kv{"n", self.n}}; }
+};
+struct Uniques {
+  dao::OneOf<Closure, Unique, Polytropic> electrons;
+  static auto fields(auto& self) { return std::tuple{dao::kv{"electrons", self.electrons}}; }
+};
+
+struct Wrapped {
+  std::optional<Electrons> optional;
+  std::variant<double, Electrons> variant;
+  static auto fields(auto& self) {
+    return std::tuple{dao::kv{"optional", self.optional}, dao::kv{"variant", self.variant}};
   }
 };
 
@@ -109,6 +155,8 @@ TEST(DaoYamlWhen, refusedWhileInactive) {
   EXPECT_TRUE(has(error<Amr>("refinement: boxes"), "in.boxes: required"));  // required, active
   EXPECT_TRUE(has(error<Misordered>("refinement: tagging"),
                   "in.tagging: its when's enum is not a field before it"));
+  EXPECT_TRUE(has(error<Outer>("inner: {refinement: tagging}"),
+                  "in.tagging: its when's enum is not a field before it"));
 }
 
 TEST(DaoYamlOneOf, modes) {
@@ -127,6 +175,25 @@ TEST(DaoYamlOneOf, modes) {
   dao::read(YAML::Load("electrons: {mode: polytropic, K: 3}"), held, "in");
   EXPECT_EQ(held.electrons.get<Closure::polytropic>().gamma, 2);
   EXPECT_EQ(held.electrons.get<Closure::polytropic>().K, 3);
+
+  // held in an optional or a variant: the same
+  Wrapped wrapped;
+  wrapped.optional = Electrons::of<Closure::polytropic>({.gamma = 2});
+  wrapped.variant = Electrons::of<Closure::polytropic>({.gamma = 3});
+  dao::read(YAML::Load("optional: {mode: polytropic, K: 4}\nvariant: {mode: polytropic, K: 5}"),
+            wrapped, "in");
+  EXPECT_EQ(wrapped.optional->get<Closure::polytropic>().gamma, 2);
+  EXPECT_EQ(wrapped.optional->get<Closure::polytropic>().K, 4);
+  EXPECT_EQ(std::get<Electrons>(wrapped.variant).get<Closure::polytropic>().gamma, 3);
+  EXPECT_EQ(std::get<Electrons>(wrapped.variant).get<Closure::polytropic>().K, 5);
+}
+
+TEST(DaoYamlOneOf, movedNotCopied) {
+  auto read = dao::read<Uniques>(YAML::Load("electrons: {mode: isothermal, n: 2}"), "in");
+  EXPECT_EQ(read.electrons.get<Closure::isothermal>().n, 2);
+  read.electrons.get<Closure::isothermal>().n = 3;  // held: its values the defaults
+  dao::read(YAML::Load("electrons: {mode: isothermal}"), read, "in");
+  EXPECT_EQ(read.electrons.get<Closure::isothermal>().n, 3);
 }
 
 TEST(DaoYamlOneOf, errorsNameWhere) {
@@ -137,4 +204,6 @@ TEST(DaoYamlOneOf, errorsNameWhere) {
   EXPECT_TRUE(has(error<Model>("electrons: {mode: isothermal, Te: 1, gamma: 2}"),
                   "unexpected key gamma"));  // another mode's field
   EXPECT_TRUE(has(error<Model>("electrons: isothermal"), "in.electrons: a map expected"));
+  EXPECT_TRUE(has(error<Clashing>("electrons: {mode: isothermal}"),
+                  "in.electrons.mode: the name of its OneOf's mode key"));
 }

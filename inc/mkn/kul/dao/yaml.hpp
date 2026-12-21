@@ -59,6 +59,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_set>
 #include <variant>
@@ -210,6 +211,8 @@ void mkn::kul::dao::detail::read_fields(YAML::Node const& node, D& dao, std::str
         (
             [&](auto& field) {
               auto const at = where + "." + field.name;
+              if (also and std::string_view{field.name} == also)
+                KEXCEPT(Exception, at + ": the name of its OneOf's mode key");
               if constexpr (requires { field.need.on; }) {  // a when: after its enum
                 auto const [on, index] = detail::field_of(fields, &field.need.on);
                 if (index >= detail::field_of(fields, &field.value).second)
@@ -299,7 +302,8 @@ inline void mkn::kul::dao::detail::from(YAML::Node const& n, std::vector<bool>& 
 template <typename T>
 void mkn::kul::dao::detail::from(YAML::Node const& n, std::optional<T>& o,
                                  std::string const& where) {
-  from(n, o.emplace(), where);
+  if (!is_one_of<T> or !o) o.emplace();  // a OneOf held already: its values the defaults
+  from(n, *o, where);
 }
 
 template <typename T>
@@ -323,7 +327,9 @@ void mkn::kul::dao::detail::from(YAML::Node const& n, std::variant<Ts...>& v,
   (
       [&] {
         if (done or !shape<Ts>::fits(n)) return;
-        from(n, v.template emplace<Ts>(), where);
+        // a OneOf held already: its values the defaults
+        if (!is_one_of<Ts> or !std::holds_alternative<Ts>(v)) v.template emplace<Ts>();
+        from(n, std::get<Ts>(v), where);
         done = true;
       }(),
       ...);
@@ -374,11 +380,9 @@ void mkn::kul::dao::detail::from(YAML::Node const& n, OneOf<Mode, Daos...>& o,
   parse(scalar(n["mode"], where + ".mode"), m, where + ".mode");
   auto const read_mode = [&]<std::size_t I>() {
     auto constexpr mode = static_cast<Mode>(I);
-    // a DAO the C++ held already: its values the defaults
-    auto dao = o.template holds<mode>() ? o.template get<mode>()
-                                        : typename OneOf<Mode, Daos...>::template Dao_t<mode>{};
-    read_fields(n, dao, where, "mode");
-    o.template set<mode>(std::move(dao));
+    // a DAO the C++ held already, read in place: its values the defaults
+    if (!o.template holds<mode>()) o.template set<mode>({});
+    read_fields(n, o.template get<mode>(), where, "mode");
   };
   [&]<std::size_t... I>(std::index_sequence<I...>) {
     ((static_cast<std::size_t>(m) == I ? (read_mode.template operator()<I>(), 0) : 0), ...);
