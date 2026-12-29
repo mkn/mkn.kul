@@ -167,6 +167,12 @@ namespace detail {
 
 inline void on_segv(int sig, siginfo_t* info, void* context);
 
+// the handler there before. Never changed or freed once published: a thread may be in it
+struct Previous {
+  struct sigaction action{};
+  std::atomic<bool> spent = false;  // it was SA_RESETHAND and has run
+};
+
 struct Servers {
   static Servers& get() {
     static Servers s;
@@ -181,21 +187,22 @@ struct Servers {
   }
 
   std::array<std::atomic<Server>, 8> servers{};
-  struct sigaction previous{};
-  std::atomic<bool> spent = false;  // previous was SA_RESETHAND and has run
+  std::atomic<Previous*> previous = nullptr;
 };
 
 inline thread_local bool passing_on = false;
 
 inline void pass_on(int const sig, siginfo_t* const info, void* const context, bool const crash) {
-  auto& s = Servers::get();
-  auto const& prev = s.previous;
+  auto& previous = *Servers::get().previous.load();
+  auto const& prev = previous.action;
   bool const with_info = prev.sa_flags & SA_SIGINFO;
-  bool const ignored = !with_info and prev.sa_handler == SIG_IGN;
+  // whatever the flags, sa_handler and sa_sigaction are one
+  bool const ignored = prev.sa_handler == SIG_IGN;
   if (ignored and !crash) return;  // a crash cannot be ignored
 
-  bool usable = with_info or (!ignored and prev.sa_handler != SIG_DFL);
-  if (usable and !passing_on and (prev.sa_flags & SA_RESETHAND)) usable = !s.spent.exchange(true);
+  bool usable = !ignored and prev.sa_handler != SIG_DFL;
+  if (usable and !passing_on and (prev.sa_flags & SA_RESETHAND))
+    usable = !previous.spent.exchange(true);
   if (usable and !passing_on) {  // passing_on: it crashed, or passes back to here
     passing_on = true;
     // the signals it would have had blocked
@@ -225,14 +232,15 @@ inline void on_segv(int const sig, siginfo_t* const info, void* const context) {
 }  // namespace detail
 
 // the SIGSEGV handler that asks the servers, put (back) in front of any other set since. Not to be
-//  called by two threads at once
+//  called by two threads at once. Their SA_RESETHAND is not known on macOS, sigaction does not
+//  return it there
 inline void install() {
   struct sigaction now{};
   sigaction(SIGSEGV, nullptr, &now);
   if ((now.sa_flags & SA_SIGINFO) and now.sa_sigaction == &detail::on_segv) return;
-  auto& s = detail::Servers::get();
-  s.previous = now;
-  s.spent = false;
+  auto* const previous = new detail::Previous;
+  previous->action = now;
+  detail::Servers::get().previous = previous;
   struct sigaction ours{};
   ours.sa_sigaction = &detail::on_segv;
   ours.sa_flags = SA_SIGINFO | SA_ONSTACK;
@@ -240,7 +248,6 @@ inline void install() {
   sigaction(SIGSEGV, &ours, nullptr);
 }
 
-// a previous handler's SA_RESETHAND is not known on macOS, sigaction does not return it there
 // asked about every crash from now on, in the order added; for good. Adding one again does nothing
 inline void serve(Server const server) {
   auto& servers = detail::Servers::get().servers;

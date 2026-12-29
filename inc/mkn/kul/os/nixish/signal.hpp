@@ -52,6 +52,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #if MKN_KUL_BACKTRACE
 #include <execinfo.h>
 #endif
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -121,7 +122,9 @@ class SignalStatic {
     sigemptyset(&sigHandler.sa_mask);
     sigHandler.sa_flags = SA_SIGINFO;
     sigHandler.sa_sigaction = kul_sig_handler;
-    sigaction(SIGSEGV, &sigHandler, NULL);
+    auto segv = sigHandler;
+    sigfillset(&segv.sa_mask);  // for fault's servers, as in its own handler
+    sigaction(SIGSEGV, &segv, NULL);
   }
   static SignalStatic& INSTANCE() {
     static SignalStatic ss;
@@ -166,9 +169,18 @@ class Signal {
 inline void kul_sig_handler(int s, siginfo_t* info, void* v) {
   // a crash has no sender: si_pid shares its bytes with si_addr there, and returning would only run
   //  the faulting access again, forever
+  auto const err = errno;
   auto const fault = mkn::kul::fault::decode(*info, v);
   bool const crash = s == SIGSEGV && fault.crash;
-  if (crash && mkn::kul::fault::served(fault)) return;
+  if (crash && mkn::kul::fault::served(fault)) {
+    errno = err;
+    return;
+  }
+  if (s == SIGSEGV) {  // the callbacks run with what was blocked before
+    sigset_t mask = static_cast<ucontext_t const*>(v)->uc_sigmask;
+    sigaddset(&mask, s);
+    pthread_sigmask(SIG_SETMASK, &mask, nullptr);
+  }
   if (crash || info->si_pid == 0 || info->si_pid == mkn::kul::this_proc::id()) {
     if (s == SIGABRT)
       for (auto& f : mkn::kul::SignalStatic::INSTANCE().ab) f(s);

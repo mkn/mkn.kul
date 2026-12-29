@@ -39,6 +39,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
@@ -51,6 +52,20 @@ using mkn::kul::fault::Fault;
 
 std::size_t page() { return static_cast<std::size_t>(sysconf(_SC_PAGESIZE)); }
 
+// where decode knows the registers
+#if (defined(__linux__) || defined(__APPLE__)) && \
+    (defined(__x86_64__) || defined(__i386__) || defined(__aarch64__))
+#define READ "read"
+#define WRITE "write"
+#define EXECUTE "execute"
+#define PC " pc=1"
+#else
+#define READ "access"
+#define WRITE "access"
+#define EXECUTE "access"
+#define PC " pc=0"
+#endif
+
 int volatile* map(int const protection) {
   auto* const p = mmap(nullptr, page(), protection, MAP_PRIVATE | MAP_ANON, -1, 0);
   return p == MAP_FAILED ? nullptr : static_cast<int volatile*>(p);
@@ -60,11 +75,16 @@ int volatile* ours = nullptr;
 // volatile: changed by the handler, in the middle of an access
 int volatile served = 0;
 Access volatile last = Access::unknown;
+bool volatile blocked = false;
 
 bool open_ours(Fault const& f) {
   if (f.address != ours) return false;
   last = f.access;
   served = served + 1;
+  sigset_t now;
+  pthread_sigmask(SIG_SETMASK, nullptr, &now);
+  blocked = sigismember(&now, SIGUSR1) == 1;
+  errno = EDOM;
   return mprotect(f.address, page(), PROT_READ | PROT_WRITE) == 0;
 }
 
@@ -93,7 +113,7 @@ void decoding() {
 
 TEST(FaultDeathTest, decodesARead) {
   EXPECT_EXIT((decoding(), (void)*ours), ::testing::ExitedWithCode(3),
-              "read crash=1 address=1 pc=1");
+              READ " crash=1 address=1" PC);
 }
 
 TEST(FaultDeathTest, decodesAWrite) {
@@ -102,12 +122,12 @@ TEST(FaultDeathTest, decodesAWrite) {
         decoding();
         *ours = 1;
       },
-      ::testing::ExitedWithCode(3), "write crash=1 address=1 pc=1");
+      ::testing::ExitedWithCode(3), WRITE " crash=1 address=1" PC);
 }
 
 TEST(FaultDeathTest, decodesRunningData) {
   EXPECT_EXIT((decoding(), reinterpret_cast<void (*)()>(reinterpret_cast<std::uintptr_t>(ours))()),
-              ::testing::ExitedWithCode(3), "execute crash=1 address=1");
+              ::testing::ExitedWithCode(3), EXECUTE " crash=1 address=1");
 }
 
 TEST(FaultDeathTest, aSentSignalIsNoCrash) {
@@ -123,14 +143,17 @@ void serving() {
 }
 
 void expect_served() {
+  errno = E2BIG;
   *ours = 1;
+  bool const kept = errno == E2BIG;
   int const value = *ours;
-  std::cerr << "served " << served << " " << to_string(last) << " value " << value << std::endl;
+  std::cerr << "served " << served << " " << to_string(last) << " value " << value
+            << " usr1 blocked " << blocked << " errno kept " << kept << std::endl;
 }
 
 TEST(FaultDeathTest, servedAccessesRunAgain) {
   EXPECT_EXIT((serving(), expect_served(), std::_Exit(0)), ::testing::ExitedWithCode(0),
-              "served 1 write value 1");
+              "served 1 " WRITE " value 1 usr1 blocked 1 errno kept 1");
 }
 
 TEST(FaultDeathTest, signalLeavesServedAccessesAlone) {
@@ -142,7 +165,7 @@ TEST(FaultDeathTest, signalLeavesServedAccessesAlone) {
         expect_served();
         std::_Exit(0);
       },
-      ::testing::ExitedWithCode(0), "served 1 write value 1");
+      ::testing::ExitedWithCode(0), "served 1 " WRITE " value 1 usr1 blocked 1 errno kept 1");
 }
 
 TEST(FaultDeathTest, othersGoToThePreviousHandler) {
@@ -153,7 +176,7 @@ TEST(FaultDeathTest, othersGoToThePreviousHandler) {
         int volatile* volatile elsewhere = reinterpret_cast<int volatile*>(8);
         *elsewhere = 1;
       },
-      ::testing::ExitedWithCode(3), "write crash=1 address=0");
+      ::testing::ExitedWithCode(3), WRITE " crash=1 address=0");
 }
 
 TEST(FaultDeathTest, aOneShotHandlerRunsOnce) {
@@ -183,6 +206,21 @@ TEST(FaultDeathTest, othersEndTheProcessWithoutOne) {
         *unmapped() = 1;
       },
       ::testing::KilledBySignal(SIGSEGV), "");
+}
+
+TEST(FaultDeathTest, aSentSignalStaysIgnoredWithSigInfo) {
+  EXPECT_EXIT(
+      {
+        alarm(10);
+        struct sigaction sa{};
+        sa.sa_handler = SIG_IGN;
+        sa.sa_flags = SA_SIGINFO;
+        sigaction(SIGSEGV, &sa, nullptr);
+        mkn::kul::fault::serve(&open_ours);
+        raise(SIGSEGV);
+        std::_Exit(0);
+      },
+      ::testing::ExitedWithCode(0), "");
 }
 
 TEST(FaultDeathTest, aSentSignalStaysIgnored) {
