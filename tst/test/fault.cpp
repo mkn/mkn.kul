@@ -155,6 +155,22 @@ TEST(FaultDeathTest, othersGoToThePreviousHandler) {
       ::testing::ExitedWithCode(3), "write crash=1 address=0");
 }
 
+TEST(FaultDeathTest, aOneShotHandlerRunsOnce) {
+  EXPECT_EXIT(
+      {
+        alarm(10);
+        struct sigaction sa{};
+        sa.sa_handler = [](int) { std::fputs("once\n", stderr); };
+        sa.sa_flags = SA_RESETHAND;
+        sigaction(SIGSEGV, &sa, nullptr);
+        mkn::kul::fault::serve(&open_ours);
+        raise(SIGSEGV);
+        raise(SIGSEGV);
+        std::_Exit(0);
+      },
+      ::testing::KilledBySignal(SIGSEGV), "^once\n$");
+}
+
 #endif  // __linux__
 
 TEST(FaultDeathTest, othersEndTheProcessWithoutOne) {
@@ -178,22 +194,6 @@ TEST(FaultDeathTest, aSentSignalStaysIgnored) {
         std::_Exit(0);
       },
       ::testing::ExitedWithCode(0), "");
-}
-
-TEST(FaultDeathTest, aOneShotHandlerRunsOnce) {
-  EXPECT_EXIT(
-      {
-        alarm(10);
-        struct sigaction sa{};
-        sa.sa_handler = [](int) { std::fputs("once\n", stderr); };
-        sa.sa_flags = SA_RESETHAND;
-        sigaction(SIGSEGV, &sa, nullptr);
-        mkn::kul::fault::serve(&open_ours);
-        raise(SIGSEGV);
-        raise(SIGSEGV);
-        std::_Exit(0);
-      },
-      ::testing::KilledBySignal(SIGSEGV), "^once\n$");
 }
 
 }  // namespace

@@ -36,14 +36,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <signal.h>
 #include <ucontext.h>
-
 #include <array>
 #include <atomic>
 #include <cerrno>
-#include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <stdexcept>
+
+#if defined(__linux__) && defined(__aarch64__)
+#include <cstddef>
+#include <cstring>
+#endif
 
 namespace mkn::kul::fault {
 
@@ -73,6 +75,7 @@ struct Fault {
 namespace detail {
 
 struct Registers {
+  bool trap = true;  // stopped by an access: false only where the registers can tell
   std::uintptr_t pc = 0;
   Access access = Access::unknown;
 };
@@ -122,11 +125,14 @@ inline Registers registers([[maybe_unused]] ucontext_t const& uc) {
 
 #elif defined(__APPLE__) && defined(__x86_64__)
   r.pc = uc.uc_mcontext->__ss.__rip;
-  if (uc.uc_mcontext->__es.__trapno == 14) r.access = x86_access(uc.uc_mcontext->__es.__err);
+  auto const trap = uc.uc_mcontext->__es.__trapno;
+  r.trap = trap == 13 or trap == 14;  // general protection, page fault
+  if (trap == 14) r.access = x86_access(uc.uc_mcontext->__es.__err);
 
 #elif defined(__APPLE__) && defined(__aarch64__)
   r.pc = __darwin_arm_thread_state64_get_pc(uc.uc_mcontext->__ss);
   r.access = arm64_access(uc.uc_mcontext->__es.__esr);
+  r.trap = r.access != Access::unknown;
 #endif
   return r;
 }
@@ -136,12 +142,14 @@ inline Registers registers([[maybe_unused]] ucontext_t const& uc) {
 // context: a SA_SIGINFO handler's third argument
 inline Fault decode(siginfo_t const& info, void const* const context) {
   Fault f;
-  // sent signals are <= 0 on Linux, from 0x10001 (SI_USER) on macOS / BSD. For those si_addr is
-  //  not set: it shares its bytes with si_pid
+  // sent signals are <= 0 on Linux, from 0x10001 (SI_USER) on BSD. macOS gives a sent SIGSEGV a
+  //  crash's code, its registers tell. For sent ones si_addr is not set: on Linux it shares its
+  //  bytes with si_pid
   f.crash = info.si_code > 0 and info.si_code < 0x10000;
   if (context) {
     auto const r = detail::registers(*static_cast<ucontext_t const*>(context));
     f.pc = reinterpret_cast<void*>(r.pc);
+    f.crash = f.crash and r.trap;
     if (f.crash) f.access = r.access;
   }
   if (f.crash) f.address = info.si_addr;
@@ -231,6 +239,7 @@ inline void install() {
   sigaction(SIGSEGV, &ours, nullptr);
 }
 
+// a previous handler's SA_RESETHAND is not known on macOS, sigaction does not return it there
 // asked about every crash from now on, in the order added; for good. Adding one again does nothing
 inline void serve(Server const server) {
   auto& servers = detail::Servers::get().servers;
