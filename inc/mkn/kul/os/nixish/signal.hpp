@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "mkn/kul/log.hpp"
 #include "mkn/kul/os.hpp"
+#include "mkn/kul/os/nixish/fault.hpp"
 #include "mkn/kul/os/nixish/proc.hpp"
 #include "mkn/kul/os/nixish/threads/def.hpp"
 
@@ -66,22 +67,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <iostream>
 #include <string>
 #include <vector>
-
-#ifndef REG_EIP
-#ifdef __x86_64__
-#define REG_EIP REG_RIP
-#endif /* __x86_64__ */
-#if defined(__NetBSD__)
-#if defined(REG_EIP)
-#undef REG_EIP
-#endif /* REG_EIP */
-#if (__x86_64__)
-#define REG_EIP _REG_RIP
-#else
-#define REG_EIP _REG_EIP
-#endif /* __x86_64__ */
-#endif /* __NetBSD__ */
-#endif /* REG_EIP */
 
 inline void kul_sig_handler(int s, siginfo_t* info, void* v);
 
@@ -181,8 +166,9 @@ class Signal {
 inline void kul_sig_handler(int s, siginfo_t* info, void* v) {
   // a crash has no sender: si_pid shares its bytes with si_addr there, and returning would only run
   //  the faulting access again, forever
-  //  si_code: sent signals are <= 0 on Linux, from 0x10001 (SI_USER) on macOS / BSD
-  bool const crash = s == SIGSEGV && info->si_code > 0 && info->si_code < 0x10000;
+  auto const fault = mkn::kul::fault::decode(*info, v);
+  bool const crash = s == SIGSEGV && fault.crash;
+  if (crash && mkn::kul::fault::served(fault)) return;
   if (crash || info->si_pid == 0 || info->si_pid == mkn::kul::this_proc::id()) {
     if (s == SIGABRT)
       for (auto& f : mkn::kul::SignalStatic::INSTANCE().ab) f(s);
@@ -193,6 +179,9 @@ inline void kul_sig_handler(int s, siginfo_t* info, void* v) {
     if (s == SIGSEGV && !mkn::kul::SignalStatic::INSTANCE().q) {
       auto tid = mkn::kul::this_thread::id();
       ucontext_t* uc = (ucontext_t*)v;
+      if (crash)
+        printf("[bt] %s of %p by the code at %p\n", mkn::kul::fault::to_string(fault.access),
+               fault.address, fault.pc);
       printf("[bt] Stacktrace:\n");
       for (auto const& st : mkn::kul::this_thread::stacktrace(uc)) KOUT(NON) << tid << " : " << st;
     }
