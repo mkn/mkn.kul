@@ -35,10 +35,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define MKN_KUL_ALLOC_HUGE_HPP_
 
 #include "mkn/kul/alloc/base.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <cstddef>  // IWYU pragma: keep
 #include <cstdlib>
-#include <limits>
 #include <new>
 #include <type_traits>
 #include <utility>
@@ -46,7 +46,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #if __has_include(<sys/mman.h>)
 
 // posix_memalign is POSIX, <cstdlib> need not declare it
-#include <stdlib.h>  // IWYU pragma: keep
+#include <stdlib.h>    // IWYU pragma: keep
 #include <sys/mman.h>  // madvise
 
 namespace mkn::kul {
@@ -66,7 +66,7 @@ class HugePageAllocator : public Allocator<T> {
   constexpr HugePageAllocator(HugePageAllocator<U> const&) noexcept {}
 
   T* allocate(std::size_t n) {
-    if (n > (std::numeric_limits<std::size_t>::max)() / sizeof(T)) throw std::bad_alloc();
+    if (n > max_v<std::size_t> / sizeof(T)) throw std::bad_alloc();
     void* p = nullptr;
 
     if (posix_memalign(&p, huge_page_size, n * sizeof(T)) != 0) throw std::bad_alloc{};
@@ -106,7 +106,7 @@ class NonConstructingHugePageAllocator : public NonConstructingAllocator<T> {
   constexpr NonConstructingHugePageAllocator(NonConstructingHugePageAllocator<U> const&) noexcept {}
 
   T* allocate(std::size_t n) {
-    if (n > (std::numeric_limits<std::size_t>::max)() / sizeof(T)) throw std::bad_alloc();
+    if (n > max_v<std::size_t> / sizeof(T)) throw std::bad_alloc();
     void* p = nullptr;
     if (posix_memalign(&p, huge_page_size, n * sizeof(T)) != 0) throw std::bad_alloc{};
 

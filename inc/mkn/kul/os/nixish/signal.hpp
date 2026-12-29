@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "mkn/kul/log.hpp"
 #include "mkn/kul/os.hpp"
+#include "mkn/kul/os/nixish/fault.hpp"
 #include "mkn/kul/os/nixish/proc.hpp"
 #include "mkn/kul/os/nixish/threads/def.hpp"
 
@@ -51,6 +52,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #if MKN_KUL_BACKTRACE
 #include <execinfo.h>
 #endif
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -66,22 +68,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <iostream>
 #include <string>
 #include <vector>
-
-#ifndef REG_EIP
-#ifdef __x86_64__
-#define REG_EIP REG_RIP
-#endif /* __x86_64__ */
-#if defined(__NetBSD__)
-#if defined(REG_EIP)
-#undef REG_EIP
-#endif /* REG_EIP */
-#if (__x86_64__)
-#define REG_EIP _REG_RIP
-#else
-#define REG_EIP _REG_EIP
-#endif /* __x86_64__ */
-#endif /* __NetBSD__ */
-#endif /* REG_EIP */
 
 inline void kul_sig_handler(int s, siginfo_t* info, void* v);
 
@@ -136,7 +122,9 @@ class SignalStatic {
     sigemptyset(&sigHandler.sa_mask);
     sigHandler.sa_flags = SA_SIGINFO;
     sigHandler.sa_sigaction = kul_sig_handler;
-    sigaction(SIGSEGV, &sigHandler, NULL);
+    auto segv = sigHandler;
+    sigfillset(&segv.sa_mask);  // for fault's servers, as in its own handler
+    sigaction(SIGSEGV, &segv, NULL);
   }
   static SignalStatic& INSTANCE() {
     static SignalStatic ss;
@@ -179,7 +167,21 @@ class Signal {
 }  // namespace mkn
 
 inline void kul_sig_handler(int s, siginfo_t* info, void* v) {
-  if (info->si_pid == 0 || info->si_pid == mkn::kul::this_proc::id()) {
+  // a crash has no sender: si_pid shares its bytes with si_addr there, and returning would only run
+  //  the faulting access again, forever
+  auto const err = errno;
+  auto const fault = mkn::kul::fault::decode(*info, v);
+  bool const crash = s == SIGSEGV && fault.crash;
+  if (crash && mkn::kul::fault::served(fault)) {
+    errno = err;
+    return;
+  }
+  if (s == SIGSEGV) {  // the callbacks run with what was blocked before
+    sigset_t mask = static_cast<ucontext_t const*>(v)->uc_sigmask;
+    sigaddset(&mask, s);
+    pthread_sigmask(SIG_SETMASK, &mask, nullptr);
+  }
+  if (crash || info->si_pid == 0 || info->si_pid == mkn::kul::this_proc::id()) {
     if (s == SIGABRT)
       for (auto& f : mkn::kul::SignalStatic::INSTANCE().ab) f(s);
     if (s == SIGINT)
@@ -189,6 +191,9 @@ inline void kul_sig_handler(int s, siginfo_t* info, void* v) {
     if (s == SIGSEGV && !mkn::kul::SignalStatic::INSTANCE().q) {
       auto tid = mkn::kul::this_thread::id();
       ucontext_t* uc = (ucontext_t*)v;
+      if (crash)
+        KOUT(NON) << "[bt] " << mkn::kul::fault::to_string(fault.access) << " of " << fault.address
+                  << " by the code at " << fault.pc;
       printf("[bt] Stacktrace:\n");
       for (auto const& st : mkn::kul::this_thread::stacktrace(uc)) KOUT(NON) << tid << " : " << st;
     }

@@ -62,16 +62,23 @@ A function takes the view, `void compile(CompileDAO_crt dao)`, and is called wit
 also converts to `dao::ref`, a const one does not compile. A view converts to `dao::val` as an
 owning copy.
 
-## `MKN_KUL_DAO_FN`, `MKN_KUL_DAO_RET_FN`
+## `MKN_KUL_DAO_FN` (`mkn/kul/dao/fn.hpp`)
 
-For a function template, where `{args...}` cannot be deduced: `MKN_KUL_DAO_FN(spec, fn, Dao)` writes
-`spec auto fn(first, args...)`, which builds `Dao{args...}` and calls `fn(Dao const&)`.
-`MKN_KUL_DAO_RET_FN` is the same, `[[nodiscard]]`; `fn` returning `void` is a compile error.
+For a function template, where `{args...}` cannot be deduced: `MKN_KUL_DAO_FN(ret, fn, Dao)` writes
+`ret fn(first, args...)`, which builds `Dao{args...}` and calls `fn(Dao const&)`. `ret` is the
+return type with any attributes and specifiers (`[[nodiscard]] int`, `constexpr void`);
+`decltype(auto)` returns what `fn` returns, a reference as one.
 
 - `Dao{args...}` is aggregate initialization: the members in order, missing trailing ones defaulted.
-- `Dao` may be a template name, its arguments deduced from the braces (C++20 aggregate deduction):
-  it cannot be parenthesised in the macro.
+- `Dao` may be a template name, its arguments deduced from the braces (C++20 aggregate deduction, or
+  deduction guides): it cannot be parenthesised in the macro.
 - The overload is not used when the first argument already is a `Dao`.
+- A DAO of DAOs takes its leaves flat, the nodes filled by brace elision: `fn(Placed const&)` with
+  `Placed{Extent x, y; int extra}` is callable as `fn(0, 2, 0, 3)`. `-Wmissing-braces` (clang's
+  `-Wall`, gcc's when enabled) flags elision: the overload is written between
+  `MKN_KUL_DAO_ELISION_BEGIN` and `MKN_KUL_DAO_ELISION_END` (`MKN_KUL_DISABLE_WARNING`,
+  `lang/cpp/compiler/def/warning.hpp`), which silence it, as other code filling a DAO flat can be
+  (a forwarding constructor).
 
 ## Reading: `mkn/kul/dao/yaml.hpp`
 
@@ -89,13 +96,46 @@ static void check(D const&, std::string const& where); // across fields, after t
 |---|---|
 | `std::string` | a scalar |
 | `bool`, integers, floats | `true` / `false`; range checked (floats: also `.inf`, `.nan`) |
-| enums | a name in `dao::names<E>` (`static constexpr char const* of[]`) |
+| enums | a name in `dao::names<E>` (`static constexpr std::string_view of[]`) |
 | `std::vector<T>` | a sequence; for strings a scalar is its lines too |
 | `std::optional<T>` | `T` when given; a member initializer is the default when missing |
 | a DAO | a map |
 | `dao::entries<T>` | a map of any keys, in order |
 | `std::variant<Ts...>` | the first alternative the node's shape fits (a map: a DAO or `entries`) |
 | `dao::text<T>` | a scalar as written: parsed now, unless it uses `${...}` |
+| `dao::OneOf<Mode, Ds...>` | a map: `mode`, a name of `Mode`, and that mode's DAO's fields beside it |
+
+### Fields by mode
+
+A field read only while an enum read before it has one value: `dao::when` as its need. Given while
+the enum has another value it is an error naming both (`amr.tagging: only with refinement:
+tagging`); not read, it keeps its member initializer.
+
+```cpp
+dao::kv{"refinement", self.refinement},                                   // an enum
+dao::kv{"tagging", self.tagging, dao::when{self.refinement, Refinement::tagging}},
+dao::kv{"boxes", self.boxes, dao::when{self.refinement, Refinement::boxes, dao::required}},
+```
+
+An option whose modes each have their own parameters is a `dao::OneOf<Mode, Ds...>`
+(`mkn/kul/dao/one_of.hpp`): a DAO per name of `Mode`, in its order.
+
+```cpp
+using Electrons = dao::OneOf<Closure, Isothermal, Polytropic>;
+Electrons electrons = Electrons::of<Closure::isothermal>({.Te = .1}); // electrons: {mode: isothermal, Te: .1}
+electrons([](auto const& closure) { /* the active mode's DAO */ });
+```
+
+| Member | What |
+|---|---|
+| `mode` | the active mode |
+| `of<m>(dao)`, `set<m>(dao)` | `m`'s DAO held and active |
+| `select(name)` | the active mode by name; another throws naming `names<Mode>::of` |
+| `get<m>()`, `holds<m>()` | `m`'s DAO (throws if not held), whether it is held |
+| `operator()(fn)` | `fn(the active DAO)`, one return type for every mode |
+
+More than the active mode's DAO may be held, so the mode can change at run time. Read, a mode's DAO
+held already gives the defaults of the fields not given.
 
 `dao::parse(s, t, where)` converts text to each of those values: YAML's scalars, bon's values and
 resolved properties alike.

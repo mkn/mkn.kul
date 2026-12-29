@@ -35,8 +35,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //  every platform and compiler (unsigned overflow wraps modulo 2^64 by definition in C++)
 
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/limits.hpp"
 
-#include <limits>
 #include <cstdint>
 #include <string_view>
 
@@ -96,12 +96,8 @@ class SplitMix64 {
 
   MKN_KUL_FN_SIG_ALL constexpr explicit SplitMix64(std::uint64_t const seed) : state_{seed} {}
 
-  MKN_KUL_FN_SIG_ALL_RET static constexpr result_type(min)() {
-    return (std::numeric_limits<result_type>::min)();
-  }
-  MKN_KUL_FN_SIG_ALL_RET static constexpr result_type(max)() {
-    return (std::numeric_limits<result_type>::max)();
-  }
+  MKN_KUL_FN_SIG_ALL_RET static constexpr result_type(min)() { return min_v<result_type>; }
+  MKN_KUL_FN_SIG_ALL_RET static constexpr result_type(max)() { return max_v<result_type>; }
 
   MKN_KUL_FN_SIG_ALL constexpr result_type operator()() {
     state_ += golden_gamma;

@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <variant>
 #include <vector>
@@ -21,7 +22,7 @@ enum class Mode { none, static_, shared };
 
 template <>
 struct mkn::kul::dao::names<Mode> {
-  static constexpr char const* of[] = {"none", "static", "shared"};
+  static constexpr std::string_view of[] = {"none", "static", "shared"};
 };
 
 namespace {

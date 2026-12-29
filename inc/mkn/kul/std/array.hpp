@@ -33,11 +33,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "mkn/kul/for.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <array>
 #include <cstddef>
 #include <utility>
-#include <algorithm>
 
 namespace mkn::kul {
 
@@ -128,7 +128,7 @@ struct PlusEquals {
 template <typename D>
 struct SetMax {
   using value_type = D;
-  MKN_KUL_FN_SIG_ALL void operator()(auto& d0) { d = (std::max)(d, d0); }
+  MKN_KUL_FN_SIG_ALL void operator()(auto& d0) { d = max_of(d, d0); }
   D& d;
 };
 

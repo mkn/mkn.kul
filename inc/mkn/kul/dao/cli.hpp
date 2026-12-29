@@ -285,7 +285,7 @@ bool mkn::kul::dao::cli::detail::is_command(opt<T> const&, std::string const&) {
 template <typename E>
 bool mkn::kul::dao::cli::detail::is_command(commands<E> const&, std::string const& word) {
   return std::any_of(std::begin(names<E>::of), std::end(names<E>::of),
-                     [&](auto const* name) { return word == name; });
+                     [&](auto const& name) { return word == name; });
 }
 
 inline bool mkn::kul::dao::cli::detail::is_command(rest const&, std::string const&) {

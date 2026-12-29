@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -19,7 +20,7 @@ enum class Command : std::uint8_t { build, run, clean };
 
 template <>
 struct mkn::kul::dao::names<Command> {
-  static constexpr char const* of[] = {"build", "run", "clean"};
+  static constexpr std::string_view of[] = {"build", "run", "clean"};
 };
 
 namespace {

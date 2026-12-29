@@ -22,10 +22,12 @@
 | [`hash.hpp`](hash.md) | Crypto | SHA-256 hashing |
 | [`io.hpp`](io.md) | I/O | Text and binary file readers/writers |
 | [`ipc.hpp`](ipc.md) | IPC | Inter-process communication: `Server` and `Client` (Unix sockets / Win32 named pipes) |
+| [`limits.hpp`](limits.md) | Math | `max_v` / `min_v` / `lowest_v`, `max_of` / `min_of`: no clashes with min / max macros |
 | [`log.hpp`](log.md) | Logging | Levelled logging (`KLOG`, `KOUT`, `KERR`), pluggable logger manager |
 | [`map.hpp`](map.md) | Containers | Hash maps and sets; optional Google sparsehash backend |
 | [`math.hpp`](math.md) | Math | `abs`, `pow`, `root`, `product`, `sum` |
 | [`os.hpp`](os.md) | Filesystem | `Dir`, `File`, `PushDir`, `fs::TimeStamps` |
+| [`precision.hpp`](precision.md) | Math | Reduced precision storage: `FixedPoint`, `Truncated` (double, float: bfloat16, half), `PrecisionArray` |
 | [`proc.hpp`](proc.md) | Processes | `Process`, `AProcess`, `ProcessCapture`, `proc::Call`, `this_proc::*` |
 | [`scm.hpp`](scm.md) | SCM | Source control abstraction; `scm::Git` implementation |
 | [`signal.hpp`](signal.md) | Signals | `Signal` handler registration; `this_thread::stacktrace` |

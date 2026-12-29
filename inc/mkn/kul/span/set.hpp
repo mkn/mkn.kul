@@ -42,12 +42,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
+#include <type_traits>
 
 namespace mkn::kul {
 
 // spans anywhere in memory, owning none of it
 template <typename T, typename Size_t = std::size_t>
 class SpanSet {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
+
  public:
   using value_type = T;
   using span_type = Span<T, Size_t>;

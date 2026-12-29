@@ -37,15 +37,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "mkn/kul/span/span.hpp"
 #include "mkn/kul/lang/cpp/compiler/def.hpp"
+#include "mkn/kul/limits.hpp"
 
 #include <array>
-#include <limits>
 #include <memory>
 #include <vector>
 #include <cstddef>
 #include <utility>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 namespace mkn::kul {
 
@@ -54,6 +55,7 @@ namespace mkn::kul {
 //  end. The layout alone, no memory: NestedSpanSet views memory through it, one layout any block
 template <std::size_t depth, typename Size_t = std::size_t>
 class NestedSpanLayout {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   static_assert(depth >= 1, "NestedSpanLayout: at least the leaves");
 
  public:
@@ -64,7 +66,7 @@ class NestedSpanLayout {
       : m_leaf_offsets(leaves.size()), m_leaf_sizes{leaves} {
     if (align == 0) throw std::invalid_argument("NestedSpanLayout: align 0");
     // in std::size_t, each offset and the last leaf's end within Size_t: no layout wraps
-    auto const limit = static_cast<std::size_t>((std::numeric_limits<Size_t>::max)());
+    auto const limit = static_cast<std::size_t>(max_v<Size_t>);
     auto const overflow = [] {
       throw std::overflow_error("NestedSpanLayout: offsets past Size_t's values");
     };
@@ -147,6 +149,7 @@ class NestedSpanLayout {
 //  item's bytes over a byte column)
 template <typename T, typename Size_t = std::size_t>
 struct NestedSpanLeaves {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
   using value_type = T;
   using span_type = Span<T>;  // scaled: its extent wider than Size_t
 
@@ -169,6 +172,8 @@ struct NestedSpanLeaves {
 // a NestedSpanLayout over memory owning none of it: base the block's first value
 template <typename T, std::size_t depth, typename Size_t = std::size_t>
 class NestedSpanSet {
+  static_assert(std::is_unsigned_v<Size_t>, "Size_t: an unsigned integer");
+
  public:
   using value_type = T;
   using span_type = Span<T, Size_t>;

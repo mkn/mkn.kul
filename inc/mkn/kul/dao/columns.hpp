@@ -143,8 +143,8 @@ namespace mkn::kul::dao::detail {
 template <typename>
 struct kv_type;
 
-template <typename T, typename Check>
-struct kv_type<kv<T, Check>> {
+template <typename T, typename Check, typename N>
+struct kv_type<kv<T, Check, N>> {
   using type = T;
 };
 
