@@ -42,20 +42,20 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <Windows.h>
 #pragma comment(lib, "Dbghelp.lib")
 
-void kul_real_se_handler(EXCEPTION_POINTERS* pExceptionInfo);
+inline void kul_real_se_handler(EXCEPTION_POINTERS* pExceptionInfo);
 
-LONG WINAPI kul_top_level_exception_handler(PEXCEPTION_POINTERS pExceptionInfo) {
+inline LONG WINAPI kul_top_level_exception_handler(PEXCEPTION_POINTERS pExceptionInfo) {
   kul_real_se_handler(pExceptionInfo);
   return (LONG)0L;
 }
 
-void kul_se_translator_function(unsigned int sig, EXCEPTION_POINTERS* pExceptionInfo) {
+inline void kul_se_translator_function(unsigned int sig, EXCEPTION_POINTERS* pExceptionInfo) {
   kul_real_se_handler(pExceptionInfo);
 }
 
-void kul_sig_function_handler(uint16_t const& s);
+inline void kul_sig_function_handler(uint16_t const& s);
 
-BOOL WINAPI kul_sigint_function(DWORD d) {
+inline BOOL WINAPI kul_sigint_function(DWORD d) {
   switch (d) {
     case CTRL_C_EVENT:
       kul_sig_function_handler(2);
@@ -72,12 +72,12 @@ BOOL WINAPI kul_sigint_function(DWORD d) {
 namespace mkn {
 namespace kul {
 namespace this_thread {
-std::vector<std::string> stacktrace() {
+inline std::vector<std::string> stacktrace() {
   // #include "mkn/kul/os/win/src/signal/stacktrace.ipp"
   return std::vector<std::string>{};
 }
 
-void print_stacktrace() {
+inline void print_stacktrace() {
   for (auto const& s : stacktrace()) std::cout << s << std::endl;
 }
 }  // namespace this_thread
@@ -132,7 +132,7 @@ class Signal {
 }  // namespace kul
 }  // namespace mkn
 
-void kul_sig_function_handler(uint16_t const& s) {
+inline void kul_sig_function_handler(uint16_t const& s) {
   if (s == 2)
     for (auto& f : mkn::kul::SignalStatic::INSTANCE().in) f(s);
   if (s == 11)
