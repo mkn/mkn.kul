@@ -179,7 +179,10 @@ class Signal {
 }  // namespace mkn
 
 inline void kul_sig_handler(int s, siginfo_t* info, void* v) {
-  if (info->si_pid == 0 || info->si_pid == mkn::kul::this_proc::id()) {
+  // a crash has no sender: si_pid shares its bytes with si_addr there, and returning would only run
+  //  the faulting access again, forever
+  bool const crash = s == SIGSEGV && info->si_code > 0 && info->si_code != SI_USER;
+  if (crash || info->si_pid == 0 || info->si_pid == mkn::kul::this_proc::id()) {
     if (s == SIGABRT)
       for (auto& f : mkn::kul::SignalStatic::INSTANCE().ab) f(s);
     if (s == SIGINT)
