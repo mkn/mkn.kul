@@ -42,6 +42,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <iostream>
 
 namespace {
 
@@ -76,8 +77,8 @@ int volatile* unmapped() {
 
 void on_crash(int, siginfo_t* const info, void* const context) {
   auto const f = mkn::kul::fault::decode(*info, context);
-  std::fprintf(stderr, "%s crash=%d address=%d pc=%d\n", to_string(f.access), f.crash,
-               f.address == ours, f.pc != nullptr);
+  std::cerr << to_string(f.access) << " crash=" << f.crash << " address=" << (f.address == ours)
+            << " pc=" << (f.pc != nullptr) << std::endl;
   std::_Exit(3);
 }
 
@@ -124,7 +125,7 @@ void serving() {
 void expect_served() {
   *ours = 1;
   int const value = *ours;
-  std::fprintf(stderr, "served %d %s value %d\n", served, to_string(last), value);
+  std::cerr << "served " << served << " " << to_string(last) << " value " << value << std::endl;
 }
 
 TEST(FaultDeathTest, servedAccessesRunAgain) {

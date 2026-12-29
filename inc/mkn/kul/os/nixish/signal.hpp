@@ -180,8 +180,8 @@ inline void kul_sig_handler(int s, siginfo_t* info, void* v) {
       auto tid = mkn::kul::this_thread::id();
       ucontext_t* uc = (ucontext_t*)v;
       if (crash)
-        printf("[bt] %s of %p by the code at %p\n", mkn::kul::fault::to_string(fault.access),
-               fault.address, fault.pc);
+        KOUT(NON) << "[bt] " << mkn::kul::fault::to_string(fault.access) << " of " << fault.address
+                  << " by the code at " << fault.pc;
       printf("[bt] Stacktrace:\n");
       for (auto const& st : mkn::kul::this_thread::stacktrace(uc)) KOUT(NON) << tid << " : " << st;
     }

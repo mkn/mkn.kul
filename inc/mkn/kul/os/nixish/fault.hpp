@@ -41,6 +41,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <cerrno>
 #include <cstdint>
 #include <stdexcept>
+#include <string_view>
 
 #if defined(__linux__) && defined(__aarch64__)
 #include <cstddef>
@@ -51,7 +52,7 @@ namespace mkn::kul::fault {
 
 enum class Access : std::uint8_t { unknown = 0, read, write, execute };
 
-inline char const* to_string(Access const a) {
+constexpr std::string_view to_string(Access const a) {
   switch (a) {
     case Access::read:
       return "read";
@@ -109,7 +110,7 @@ inline Registers registers([[maybe_unused]] ucontext_t const& uc) {
 #elif defined(__linux__) && defined(__aarch64__)
   r.pc = uc.uc_mcontext.pc;
   // the kernel's records {magic, size, ...}, ended by one of size 0
-  auto const* const records = reinterpret_cast<unsigned char const*>(uc.uc_mcontext.__reserved);
+  auto const* const records = reinterpret_cast<std::byte const*>(uc.uc_mcontext.__reserved);
   for (std::size_t at = 0; at + 16 <= sizeof(uc.uc_mcontext.__reserved);) {
     std::uint32_t head[2];
     std::memcpy(head, records + at, sizeof head);
