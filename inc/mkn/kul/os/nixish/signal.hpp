@@ -181,7 +181,8 @@ class Signal {
 inline void kul_sig_handler(int s, siginfo_t* info, void* v) {
   // a crash has no sender: si_pid shares its bytes with si_addr there, and returning would only run
   //  the faulting access again, forever
-  bool const crash = s == SIGSEGV && info->si_code > 0 && info->si_code != SI_USER;
+  //  si_code: sent signals are <= 0 on Linux, from 0x10001 (SI_USER) on macOS / BSD
+  bool const crash = s == SIGSEGV && info->si_code > 0 && info->si_code < 0x10000;
   if (crash || info->si_pid == 0 || info->si_pid == mkn::kul::this_proc::id()) {
     if (s == SIGABRT)
       for (auto& f : mkn::kul::SignalStatic::INSTANCE().ab) f(s);
